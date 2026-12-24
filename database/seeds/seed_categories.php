@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require_once __DIR__ . '/config/helpers.php';
+require_once dirname(__DIR__, 2) . '/config/helpers.php';
 
 $pdo = db();
 $categories = $pdo->query('SELECT category_id, name, slug FROM categories ORDER BY sort_order ASC')->fetchAll();
@@ -9,7 +9,7 @@ if (!$sellerId) {
     exit("No approved seller found.\n");
 }
 
-$imgDir = __DIR__ . '/assets/uploads/products/';
+$imgDir = dirname(__DIR__, 2) . '/assets/uploads/products/';
 if (!is_dir($imgDir)) {
     mkdir($imgDir, 0777, true);
 }

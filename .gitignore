@@ -1,6 +1,9 @@
 config/mail.local.php
 config/config.local.php
 config/jwt.php
+api/v1/config/jwt.php
+api/v1/config/firebase-service-account.json
+cache/
 assets/uploads/
 backups/*.sql
 backups/*.tar.gz

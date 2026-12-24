@@ -1,0 +1,149 @@
+{
+  "info": {
+    "name": "Trunk Lite REST API v1",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "BASE_URL", "value": "http://localhost/Trunk%20Lite/api/v1" },
+    { "key": "CUSTOMER_TOKEN", "value": "" },
+    { "key": "SELLER_TOKEN", "value": "" },
+    { "key": "ADMIN_TOKEN", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "request": { "method": "GET", "url": "{{BASE_URL}}/health" }
+    },
+    {
+      "name": "Auth - Customer Login",
+      "request": {
+        "method": "POST",
+        "url": "{{BASE_URL}}/auth/login",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"identifier\":\"customer@example.com\",\"password\":\"password123\"}" }
+      }
+    },
+    {
+      "name": "Auth - Seller Login",
+      "request": {
+        "method": "POST",
+        "url": "{{BASE_URL}}/seller/auth/login",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"email\":\"seller@trunk.com\",\"password\":\"seller123\"}" }
+      }
+    },
+    {
+      "name": "Auth - Admin Login",
+      "request": {
+        "method": "POST",
+        "url": "{{BASE_URL}}/admin/auth/login",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"username\":\"admin\",\"password\":\"admin123\"}" }
+      }
+    },
+    {
+      "name": "Catalog - Products",
+      "request": { "method": "GET", "url": "{{BASE_URL}}/products?page=1&per_page=24" }
+    },
+    {
+      "name": "Catalog - Categories",
+      "request": { "method": "GET", "url": "{{BASE_URL}}/categories?with_children=1" }
+    },
+    {
+      "name": "Catalog - Campaigns",
+      "request": { "method": "GET", "url": "{{BASE_URL}}/campaigns" }
+    },
+    {
+      "name": "Cart - Get",
+      "request": {
+        "method": "GET",
+        "url": "{{BASE_URL}}/cart",
+        "header": [{ "key": "Authorization", "value": "Bearer {{CUSTOMER_TOKEN}}" }]
+      }
+    },
+    {
+      "name": "Orders - Create",
+      "request": {
+        "method": "POST",
+        "url": "{{BASE_URL}}/orders",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{CUSTOMER_TOKEN}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\"shipping\":{\"full_name\":\"Test\",\"phone\":\"9800000000\",\"address_line1\":\"Baneshwor\",\"city\":\"Kathmandu\",\"province\":\"Bagmati\"},\"payment_mode\":\"cod\"}" }
+      }
+    },
+    {
+      "name": "Seller - Dashboard",
+      "request": {
+        "method": "GET",
+        "url": "{{BASE_URL}}/seller/dashboard",
+        "header": [{ "key": "Authorization", "value": "Bearer {{SELLER_TOKEN}}" }]
+      }
+    },
+    {
+      "name": "Seller - Products",
+      "request": {
+        "method": "GET",
+        "url": "{{BASE_URL}}/seller/products",
+        "header": [{ "key": "Authorization", "value": "Bearer {{SELLER_TOKEN}}" }]
+      }
+    },
+    {
+      "name": "Seller - Inventory",
+      "request": {
+        "method": "GET",
+        "url": "{{BASE_URL}}/seller/inventory",
+        "header": [{ "key": "Authorization", "value": "Bearer {{SELLER_TOKEN}}" }]
+      }
+    },
+    {
+      "name": "Seller - Settlements",
+      "request": {
+        "method": "GET",
+        "url": "{{BASE_URL}}/seller/settlements",
+        "header": [{ "key": "Authorization", "value": "Bearer {{SELLER_TOKEN}}" }]
+      }
+    },
+    {
+      "name": "Admin - Dashboard",
+      "request": {
+        "method": "GET",
+        "url": "{{BASE_URL}}/admin/dashboard",
+        "header": [{ "key": "Authorization", "value": "Bearer {{ADMIN_TOKEN}}" }]
+      }
+    },
+    {
+      "name": "Admin - Sellers",
+      "request": {
+        "method": "GET",
+        "url": "{{BASE_URL}}/admin/sellers",
+        "header": [{ "key": "Authorization", "value": "Bearer {{ADMIN_TOKEN}}" }]
+      }
+    },
+    {
+      "name": "Admin - Products",
+      "request": {
+        "method": "GET",
+        "url": "{{BASE_URL}}/admin/products",
+        "header": [{ "key": "Authorization", "value": "Bearer {{ADMIN_TOKEN}}" }]
+      }
+    },
+    {
+      "name": "Admin - Settlements",
+      "request": {
+        "method": "GET",
+        "url": "{{BASE_URL}}/admin/settlements",
+        "header": [{ "key": "Authorization", "value": "Bearer {{ADMIN_TOKEN}}" }]
+      }
+    },
+    {
+      "name": "Admin - Campaigns",
+      "request": {
+        "method": "GET",
+        "url": "{{BASE_URL}}/admin/campaigns",
+        "header": [{ "key": "Authorization", "value": "Bearer {{ADMIN_TOKEN}}" }]
+      }
+    }
+  ]
+}
