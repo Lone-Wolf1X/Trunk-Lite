@@ -1,0 +1,7 @@
+config/mail.local.php
+config/config.local.php
+config/jwt.php
+assets/uploads/
+backups/*.sql
+backups/*.tar.gz
+logs/

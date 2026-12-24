@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /seller/
+Disallow: /config/
+Disallow: /includes/
+Disallow: /backups/
+Disallow: /logs/
+Sitemap: /sitemap.php

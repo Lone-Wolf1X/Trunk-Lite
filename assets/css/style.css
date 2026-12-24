@@ -1,0 +1,296 @@
+:root {
+  --trunk-blue: #1F5B43;
+  --trunk-blue-2: #246E50;
+  --trunk-emerald: #2E8B57;
+  --trunk-emerald-2: #3FA36C;
+  --trunk-mint-bg: #DDF1E4;
+  --trunk-ink: #1F2D26;
+  --trunk-muted: #52665B;
+  --trunk-bg: #F6FBF7;
+  --trunk-line: #D4E8DA;
+  --trunk-gradient: linear-gradient(135deg, #2E8B57 0%, #3FA36C 100%);
+}
+
+/* TV News-Ticker Announcement Bar */
+.ticker-bar {
+  background: var(--trunk-emerald);
+  color: #fff;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: .86rem;
+  padding: .45rem 0;
+}
+.ticker-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 3rem;
+  padding-left: 100%;
+  animation: trunkTicker 26s linear infinite;
+}
+.ticker-bar:hover .ticker-track,
+.ticker-bar:active .ticker-track,
+.ticker-bar:focus-within .ticker-track {
+  animation-play-state: paused;
+}
+.ticker-item {
+  color: #fff;
+  text-decoration: none;
+  font-weight: 500;
+}
+.ticker-item:hover { text-decoration: underline; color: #fff; }
+@keyframes trunkTicker {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ticker-track {
+    animation: none;
+    padding-left: 1rem;
+    white-space: normal;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 1rem;
+  }
+}
+
+body {
+  font-family: "Inter", system-ui, -apple-system, sans-serif;
+  background-color: var(--trunk-bg);
+  color: var(--trunk-ink);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+main { flex: 1; }
+
+h1, h2, h3, h4, .brand-font {
+  font-family: "Outfit", "Inter", sans-serif;
+  letter-spacing: -0.015em;
+}
+
+/* Brand Gradient Helpers */
+.bg-trunk-gradient { background: var(--trunk-gradient); color: #fff; }
+.text-trunk-gradient {
+  background: var(--trunk-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.btn-trunk {
+  background: var(--trunk-gradient);
+  color: #fff;
+  border: 0;
+  border-radius: 999px;
+  font-weight: 600;
+  padding: .6rem 1.35rem;
+  box-shadow: 0 6px 18px rgba(15, 123, 108, .25);
+  transition: transform .15s ease, box-shadow .15s ease, opacity .15s ease;
+}
+.btn-trunk:hover {
+  color: #fff;
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(15, 123, 108, .35);
+}
+
+.btn-trunk-outline {
+  background: #fff;
+  color: var(--trunk-blue);
+  border: 1px solid var(--trunk-line);
+  border-radius: 999px;
+  font-weight: 600;
+  padding: .6rem 1.25rem;
+}
+.btn-trunk-outline:hover {
+  border-color: var(--trunk-emerald);
+  color: var(--trunk-emerald);
+}
+
+/* Navbar */
+.trunk-navbar {
+  background: rgba(255, 255, 255, .94);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--trunk-line);
+}
+.trunk-logo-img {
+  height: 36px;
+  width: auto;
+  border-radius: 8px;
+}
+
+/* Scalloped Snow Cap ("Jama Huwa Barf") */
+.snow-cap { position: relative; }
+body[data-seasonal-mode="snow"] .snow-cap::before,
+body[data-seasonal-mode="snow_love"] .snow-cap::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: -5px;
+  height: 9px;
+  background: radial-gradient(circle at 9px 9px, #fff 8px, transparent 9px) 0 0 / 18px 9px repeat-x;
+  filter: drop-shadow(0 -1px 1px #9bc);
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* Responsive Square Product Grid */
+.product-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+@media (max-width: 576px) {
+  .product-grid {
+    gap: 12px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.product-card {
+  background: #fff;
+  border: 1px solid var(--trunk-line);
+  border-radius: 16px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+.product-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 14px 32px rgba(11, 42, 74, .10);
+}
+.product-card .img-wrap {
+  position: relative;
+  background: #eef3f7;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+}
+.product-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform .3s ease;
+}
+.product-card:hover img { transform: scale(1.04); }
+
+.pay-pill {
+  font-size: .7rem;
+  font-weight: 700;
+  padding: .22rem .6rem;
+  border-radius: 999px;
+  display: inline-block;
+}
+.pay-pill.pay-first { background: #fff0d6; color: #8a5300; }
+.pay-pill.cod { background: #dff4ee; color: #0a5c50; }
+.pay-pill.both { background: #e3f1fa; color: #0b4a6e; }
+
+/* Hero */
+.trunk-hero {
+  background: radial-gradient(circle at 18% 20%, #246a8c 0%, #164863 50%, #1d6f62 100%);
+  color: #fff;
+}
+
+/* Footer */
+.trunk-footer {
+  background: #103247;
+  color: #cde0e5;
+}
+.trunk-footer a {
+  color: #c6d4df;
+  text-decoration: none;
+}
+.trunk-footer a:hover { color: #fff; }
+
+/* Floating WhatsApp Button */
+.wa-float {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 1030;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: #128c7e;
+  color: #fff;
+  padding: 11px 18px;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: .92rem;
+  text-decoration: none;
+  box-shadow: 0 10px 26px rgba(18, 140, 126, .38);
+  transition: transform .16s ease, box-shadow .16s ease;
+}
+.wa-float:hover {
+  color: #fff;
+  transform: translateY(-2px);
+  box-shadow: 0 14px 32px rgba(18, 140, 126, .48);
+}
+@media (max-width: 576px) {
+  .wa-float span { display: none; }
+  .wa-float { padding: 12px 14px; }
+}
+
+/* Collapsible Admin/Seller Sidebar */
+.panel-shell {
+  display: flex;
+  min-height: calc(100vh - 60px);
+}
+.panel-sidebar {
+  width: 240px;
+  flex-shrink: 0;
+  background: #ffffff;
+  border-right: 1px solid var(--trunk-line);
+  padding: 1rem .75rem;
+  transition: width .2s ease;
+}
+.panel-sidebar .side-link {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .62rem .85rem;
+  border-radius: 12px;
+  color: var(--trunk-ink);
+  font-weight: 500;
+  font-size: .92rem;
+  text-decoration: none;
+  margin-bottom: .25rem;
+  white-space: nowrap;
+}
+.panel-sidebar .side-link:hover {
+  background: var(--trunk-mint-bg);
+  color: var(--trunk-blue);
+}
+.panel-sidebar .side-link.active {
+  background: var(--trunk-gradient);
+  color: #fff;
+}
+.panel-main {
+  flex: 1;
+  min-width: 0;
+}
+body.sidebar-collapsed .panel-sidebar {
+  width: 68px;
+}
+body.sidebar-collapsed .panel-sidebar .side-text {
+  display: none;
+}
+body.sidebar-collapsed .panel-sidebar .side-link {
+  justify-content: center;
+  padding: .65rem;
+}
+@media (max-width: 991px) {
+  .panel-sidebar {
+    position: fixed;
+    left: -250px;
+    top: 58px;
+    bottom: 0;
+    z-index: 1040;
+    transition: left .2s ease;
+  }
+  body.sidebar-mobile-open .panel-sidebar {
+    left: 0;
+    box-shadow: 8px 0 30px rgba(0, 0, 0, .15);
+  }
+}
