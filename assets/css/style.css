@@ -157,6 +157,71 @@ h1, h2, h3, h4, .brand-font {
   .trunk-hero-content h1 { font-size: 1.85rem; }
 }
 
+/* Full-Bleed Custom Branded Hero Carousel */
+.trunk-hero-banner {
+  position: relative;
+  height: 430px;
+  display: flex;
+  align-items: center;
+  background: #0f172a;
+}
+.trunk-hero-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: right center;
+}
+.trunk-hero-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(9, 17, 28, .72) 0%, rgba(9, 17, 28, .36) 52%, rgba(9, 17, 28, .05) 100%);
+}
+.trunk-hero-content {
+  position: relative;
+  z-index: 2;
+  padding: 2.25rem 3.25rem;
+  width: 100%;
+}
+.trunk-hero-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  padding: .42rem .9rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .16);
+  border: 1px solid rgba(255, 255, 255, .32);
+  color: #ffffff;
+  font-size: .82rem;
+  font-weight: 600;
+  backdrop-filter: blur(6px);
+}
+.trunk-hero-frame .carousel-indicators {
+  margin-bottom: .85rem;
+}
+.trunk-hero-frame .carousel-indicators [data-bs-target] {
+  width: 24px;
+  height: 5px;
+  border-radius: 999px;
+  border: 0;
+  background-color: rgba(255, 255, 255, .45);
+  transition: width .25s ease, background-color .25s ease;
+}
+.trunk-hero-frame .carousel-indicators .active {
+  width: 38px;
+  background-color: #ffffff;
+}
+@media (max-width: 768px) {
+  .trunk-hero-banner { height: 340px; align-items: flex-end; }
+  .trunk-hero-img { object-position: 72% top; }
+  .trunk-hero-overlay {
+    background: linear-gradient(180deg, rgba(9, 17, 28, .12) 0%, rgba(9, 17, 28, .78) 68%, rgba(9, 17, 28, .92) 100%);
+  }
+  .trunk-hero-content { padding: 1.5rem 1.25rem 2.5rem; }
+  .trunk-hero-content h1, .trunk-hero-content h2 { font-size: 1.75rem; }
+}
+
 /* Modernized TRUNK Category Grid & Cards */
 .cat-grid-modern {
   display: grid;

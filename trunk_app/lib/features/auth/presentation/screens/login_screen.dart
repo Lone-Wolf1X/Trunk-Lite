@@ -58,7 +58,18 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Icon(Icons.card_giftcard_rounded, size: 64, color: AppColors.primary),
+                  Center(
+                    child: Image.asset(
+                      'assets/images/trunk_logo.png',
+                      height: 44,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) => const Icon(
+                        Icons.card_giftcard_rounded,
+                        size: 56,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: AppSizes.md),
                   const Text(
                     'Welcome back',

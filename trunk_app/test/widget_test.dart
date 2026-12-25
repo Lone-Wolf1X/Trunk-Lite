@@ -39,7 +39,7 @@ void main() {
         child: const TrunkApp(),
       ),
     );
-    expect(find.text('Trunk'), findsOneWidget);
+    expect(find.text('Your Everything Store'), findsOneWidget);
   });
 
   test('Product, Cart, Order, and Detail models parse API JSON', () {

@@ -12,7 +12,7 @@ void main() {
         child: const TrunkSellerApp(),
       ),
     );
-    expect(find.text('Trunk Seller'), findsOneWidget);
+    expect(find.text('Seller Hub'), findsOneWidget);
   });
 
   test('Seller models parse API JSON cleanly', () {

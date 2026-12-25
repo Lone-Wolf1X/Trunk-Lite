@@ -69,38 +69,48 @@ class _CampaignBannerCarouselState extends State<CampaignBannerCarousel> {
       return const SizedBox.shrink();
     }
 
-    return Column(
-      children: [
-        SizedBox(
-          height: 175,
-          child: PageView.builder(
-            controller: _controller,
-            itemCount: widget.campaigns.length,
-            onPageChanged: (i) => setState(() => _current = i),
-            itemBuilder: (context, i) {
-              final c = widget.campaigns[i];
-              final accent = _parseHex(c.themeColor);
-              return GestureDetector(
-                onTap: () => context.push('/campaign/${c.slug}'),
-                child: Container(
-                  margin: const EdgeInsets.symmetric(
-                    horizontal: AppSizes.lg,
-                    vertical: AppSizes.sm,
-                  ),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(AppSizes.radiusLg),
-                    color: accent,
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (c.bannerUrl != null)
-                        CachedNetworkImage(
-                          imageUrl: c.bannerUrl!,
-                          fit: BoxFit.cover,
-                          errorWidget: (_, __, ___) => Container(color: accent),
-                        ),
+    return RepaintBoundary(
+      child: Column(
+        children: [
+          SizedBox(
+            height: 178,
+            child: PageView.builder(
+              controller: _controller,
+              itemCount: widget.campaigns.length,
+              onPageChanged: (i) => setState(() => _current = i),
+              itemBuilder: (context, i) {
+                final c = widget.campaigns[i];
+                final accent = _parseHex(c.themeColor);
+                return GestureDetector(
+                  onTap: () => context.push('/campaign/${c.slug}'),
+                  child: Container(
+                    margin: const EdgeInsets.symmetric(
+                      horizontal: AppSizes.lg,
+                      vertical: AppSizes.xs,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(20),
+                      color: accent,
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (c.bannerUrl != null)
+                          CachedNetworkImage(
+                            imageUrl: c.bannerUrl!,
+                            memCacheWidth: 960,
+                            fit: BoxFit.cover,
+                            errorWidget: (_, __, ___) => Image.asset(
+                              'assets/images/grand_opening_banner.jpg',
+                              fit: BoxFit.cover,
+                            ),
+                          )
+                        else
+                          Image.asset(
+                            'assets/images/grand_opening_banner.jpg',
+                            fit: BoxFit.cover,
+                          ),
                       Container(
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
@@ -194,7 +204,8 @@ class _CampaignBannerCarouselState extends State<CampaignBannerCarousel> {
               );
             }),
           ),
-      ],
+        ],
+      ),
     );
   }
 }

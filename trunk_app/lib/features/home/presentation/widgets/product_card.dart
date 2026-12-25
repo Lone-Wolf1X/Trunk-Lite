@@ -31,27 +31,44 @@ class ProductCard extends StatelessWidget {
         ? (((comparePrice - product.effectivePrice) / comparePrice) * 100).round()
         : 0;
 
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => context.push('/product/${product.slug}'),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AspectRatio(
-              aspectRatio: 1,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (img != null)
-                    CachedNetworkImage(
-                      imageUrl: img,
-                      fit: BoxFit.cover,
-                      placeholder: (_, __) => AppHelpers.networkImagePlaceholder(),
-                      errorWidget: (_, __, ___) => AppHelpers.networkImagePlaceholder(),
-                    )
-                  else
-                    AppHelpers.networkImagePlaceholder(),
+    return RepaintBoundary(
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE5E7EB)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.03),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => context.push('/product/${product.slug}'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AspectRatio(
+                  aspectRatio: 1,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (img != null)
+                        CachedNetworkImage(
+                          imageUrl: img,
+                          memCacheWidth: 420,
+                          fit: BoxFit.cover,
+                          fadeInDuration: const Duration(milliseconds: 160),
+                          placeholder: (_, __) => AppHelpers.networkImagePlaceholder(),
+                          errorWidget: (_, __, ___) => AppHelpers.networkImagePlaceholder(),
+                        )
+                      else
+                        AppHelpers.networkImagePlaceholder(),
                   if (product.deal != null && product.deal!.campaignName != null)
                     Positioned(
                       top: 6,
@@ -160,6 +177,8 @@ class ProductCard extends StatelessWidget {
               ),
             ),
           ],
+        ),
+          ),
         ),
       ),
     );

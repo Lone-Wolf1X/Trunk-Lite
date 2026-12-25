@@ -20,19 +20,22 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   static const _slides = [
     _OnboardingSlide(
-      icon: Icons.card_giftcard_rounded,
-      title: 'Made in Nepal Treasures',
-      subtitle: 'Discover curated gift hampers, beauty care, handicrafts, and everyday essentials from local Nepali sellers.',
+      imageAsset: 'assets/images/grand_opening_banner.jpg',
+      fallbackIcon: Icons.card_giftcard_rounded,
+      title: 'Welcome to TRUNK.',
+      subtitle: 'Eco-friendly goods, curated gift hampers, beauty care, and daily essentials delivered across Nepal.',
     ),
     _OnboardingSlide(
-      icon: Icons.verified_user_rounded,
-      title: 'Direct QR, Bank & COD',
-      subtitle: 'Pay cleanly with verified eSewa, Khalti, or Bank QR accounts — or choose Cash on Delivery where available.',
+      imageAsset: 'assets/images/nepal_launch_poster.jpg',
+      fallbackIcon: Icons.verified_user_rounded,
+      title: 'Verified Sellers & Safe Pay',
+      subtitle: 'Pay cleanly with eSewa, Khalti, Bank QR, or Cash on Delivery where available.',
     ),
     _OnboardingSlide(
-      icon: Icons.local_shipping_rounded,
-      title: 'Live Tracking Across Nepal',
-      subtitle: 'Follow every order step from confirmation and dispatch right up to doorstep delivery.',
+      imageAsset: 'assets/images/deals_promo.jpg',
+      fallbackIcon: Icons.local_shipping_rounded,
+      title: 'Daily Deals & Live Tracking',
+      subtitle: 'Enjoy seasonal discounts and track every order step from confirmation to your doorstep.',
     ),
   ];
 
@@ -67,20 +70,22 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final isLast = _currentIndex == _slides.length - 1;
 
     return Scaffold(
+      backgroundColor: Colors.white,
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(AppSizes.lg),
+          padding: const EdgeInsets.fromLTRB(AppSizes.lg, AppSizes.sm, AppSizes.lg, AppSizes.lg),
           child: Column(
             children: [
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'TRUNK.',
-                    style: TextStyle(
-                      fontSize: AppSizes.fontXl,
-                      fontWeight: FontWeight.w800,
-                      color: primary,
+                  Image.asset(
+                    'assets/images/trunk_logo.png',
+                    height: 28,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => Text(
+                      'TRUNK.',
+                      style: TextStyle(fontSize: AppSizes.fontXl, fontWeight: FontWeight.w800, color: primary),
                     ),
                   ),
                   TextButton(
@@ -89,6 +94,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   ),
                 ],
               ),
+              const SizedBox(height: AppSizes.sm),
               Expanded(
                 child: PageView.builder(
                   controller: _pageCtrl,
@@ -99,42 +105,58 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   },
                   itemBuilder: (_, i) {
                     final slide = _slides[i];
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: AppSizes.md),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Container(
-                            width: 128,
-                            height: 128,
+                    return Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.symmetric(vertical: AppSizes.md),
                             decoration: BoxDecoration(
-                              color: primary.withOpacity(0.10),
-                              shape: BoxShape.circle,
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(color: AppColors.border),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withOpacity(0.06),
+                                  blurRadius: 18,
+                                  offset: const Offset(0, 8),
+                                ),
+                              ],
                             ),
-                            child: Icon(slide.icon, size: 64, color: primary),
-                          ),
-                          const SizedBox(height: AppSizes.xl),
-                          Text(
-                            slide.title,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: AppSizes.fontXxl,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: AppSizes.md),
-                          Text(
-                            slide.subtitle,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: AppSizes.fontMd,
-                              color: AppColors.textSecondary,
-                              height: 1.5,
+                            clipBehavior: Clip.antiAlias,
+                            child: Image.asset(
+                              slide.imageAsset,
+                              fit: BoxFit.cover,
+                              alignment: Alignment.topCenter,
+                              errorBuilder: (_, __, ___) => Container(
+                                color: primary.withOpacity(0.08),
+                                child: Icon(slide.fallbackIcon, size: 72, color: primary),
+                              ),
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(height: AppSizes.sm),
+                        Text(
+                          slide.title,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: AppSizes.fontXxl,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: AppSizes.xs),
+                        Text(
+                          slide.subtitle,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: AppSizes.fontSm,
+                            color: AppColors.textSecondary,
+                            height: 1.45,
+                          ),
+                        ),
+                        const SizedBox(height: AppSizes.md),
+                      ],
                     );
                   },
                 ),
@@ -147,7 +169,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     duration: const Duration(milliseconds: 220),
                     margin: const EdgeInsets.symmetric(horizontal: 4),
                     height: 8,
-                    width: active ? 24 : 8,
+                    width: active ? 26 : 8,
                     decoration: BoxDecoration(
                       color: active ? primary : AppColors.border,
                       borderRadius: BorderRadius.circular(99),
@@ -155,7 +177,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   );
                 }),
               ),
-              const SizedBox(height: AppSizes.xl),
+              const SizedBox(height: AppSizes.lg),
               AppButton(
                 label: isLast ? 'Start Shopping' : 'Next',
                 onPressed: _next,
@@ -174,12 +196,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 }
 
 class _OnboardingSlide {
-  final IconData icon;
+  final String imageAsset;
+  final IconData fallbackIcon;
   final String title;
   final String subtitle;
 
   const _OnboardingSlide({
-    required this.icon,
+    required this.imageAsset,
+    required this.fallbackIcon,
     required this.title,
     required this.subtitle,
   });

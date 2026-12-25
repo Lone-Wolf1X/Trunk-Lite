@@ -405,20 +405,38 @@ class OrderController
         $histStmt->execute([$orderId]);
         $statusHistory = $histStmt->fetchAll(PDO::FETCH_ASSOC);
 
-        $payStmt = $this->pdo->prepare(
-            "SELECT payment_id, method_id, method, COALESCE(method_label, method) AS method_label,
-                    amount_npr, txn_ref, proof_path, status, rejection_reason, verified_at, created_at
-             FROM payments
-             WHERE order_id = ?
-             ORDER BY created_at DESC, payment_id DESC"
-        );
-        $payStmt->execute([$orderId]);
-        $payments = $payStmt->fetchAll(PDO::FETCH_ASSOC);
+        $payments = [];
+        try {
+            $payStmt = $this->pdo->prepare(
+                "SELECT payment_id, method_id, method, COALESCE(method_label, method) AS method_label,
+                        amount_npr, txn_ref, proof_path, verified_by, verified_at, created_at
+                 FROM payments
+                 WHERE order_id = ?
+                 ORDER BY created_at DESC, payment_id DESC"
+            );
+            $payStmt->execute([$orderId]);
+            $payments = $payStmt->fetchAll(PDO::FETCH_ASSOC);
+        } catch (Throwable $colErr) {
+            $payStmt = $this->pdo->prepare(
+                "SELECT payment_id, method, amount_npr, txn_ref, proof_path, verified_by, verified_at, created_at
+                 FROM payments
+                 WHERE order_id = ?
+                 ORDER BY created_at DESC, payment_id DESC"
+            );
+            $payStmt->execute([$orderId]);
+            $payments = $payStmt->fetchAll(PDO::FETCH_ASSOC);
+        }
+        $orderPayStatus = (string) ($order['payment_status'] ?? 'pending');
         foreach ($payments as &$payRow) {
             $payRow['payment_id'] = (int) $payRow['payment_id'];
-            $payRow['method_id'] = $payRow['method_id'] !== null ? (int) $payRow['method_id'] : null;
+            $payRow['method_id'] = isset($payRow['method_id']) && $payRow['method_id'] !== null ? (int) $payRow['method_id'] : null;
+            $payRow['method_label'] = (string) ($payRow['method_label'] ?? strtoupper(str_replace('_', ' ', (string) ($payRow['method'] ?? 'bank_qr'))));
             $payRow['amount_npr'] = (float) $payRow['amount_npr'];
             $payRow['proof_url'] = !empty($payRow['proof_path']) ? image_full_url((string) $payRow['proof_path']) : null;
+            $payRow['status'] = !empty($payRow['verified_at'])
+                ? 'verified'
+                : ($orderPayStatus === 'rejected' ? 'rejected' : 'under_verification');
+            $payRow['rejection_reason'] = null;
         }
         unset($payRow);
 

@@ -20,6 +20,10 @@ require __DIR__ . '/includes/header.php';
       <p class="text-muted small mb-0">Official verified Android packages hosted directly on TRUNK (Made in Nepal). Install directly without a USB cable.</p>
     </div>
 
+    <div class="rounded-4 overflow-hidden border shadow-sm mb-4 bg-white">
+      <img src="assets/images/branding/grand-opening-banner.jpg" alt="TRUNK — Your Everything Store" class="w-100" style="max-height:260px;object-fit:cover;object-position:center 28%;">
+    </div>
+
     <div class="row g-4 mb-4">
       <?php if ($focusApp === 'seller' && $sellerApk): ?>
         <?php /* Show Seller card first when ?app=seller is opened from Seller email */ ?>

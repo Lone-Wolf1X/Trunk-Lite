@@ -52,10 +52,21 @@ class _SellerLoginScreenState extends State<SellerLoginScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Icon(Icons.storefront_rounded, size: 68, color: AppColors.primary),
+                  Center(
+                    child: Image.asset(
+                      'assets/images/trunk_logo.png',
+                      height: 44,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) => const Icon(
+                        Icons.storefront_rounded,
+                        size: 56,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: AppSizes.md),
                   const Text(
-                    'Trunk Seller',
+                    'Seller Hub',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: AppSizes.fontXxl, fontWeight: FontWeight.w700),
                   ),

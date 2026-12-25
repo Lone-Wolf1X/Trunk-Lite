@@ -211,6 +211,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
               Center(
                 child: Column(
                   children: [
+                    Image.asset(
+                      'assets/images/trunk_logo.png',
+                      height: 22,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                    ),
+                    const SizedBox(height: 6),
                     Text(
                       'Trunk App v${_installedVersion.versionName} (Build ${_installedVersion.versionCode})',
                       style: const TextStyle(color: AppColors.textMuted, fontSize: 12),

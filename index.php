@@ -48,8 +48,57 @@ $catIcons = [
 
 <section class="py-4">
   <div class="trunk-shell">
+  <?php
+    $defaultBrandSlides = [
+        [
+            'badge'       => '🇳🇵 Now Live Across Nepal',
+            'title'       => 'We Are Live Now!',
+            'subtitle'    => 'TRUNK — Your Everything Store is officially open. Eco-friendly goods, curated gift hampers & daily essentials delivered to your door.',
+            'primary_txt' => 'Shop Now',
+            'primary_url' => 'shop.php',
+            'sec_txt'     => 'Download App',
+            'sec_url'     => 'download-app.php',
+            'image'       => 'assets/images/branding/hero-live-now.jpg',
+            'alt'         => 'TRUNK Grand Opening — We Are Live Now',
+        ],
+        [
+            'badge'       => '✨ Limited Time · New Year',
+            'title'       => 'New Year Offers Are Here',
+            'subtitle'    => 'Celebrate fresh beginnings with special festive discounts on gifts, fashion, beauty & home essentials across Nepal.',
+            'primary_txt' => 'Explore Offers',
+            'primary_url' => 'shop.php?on_sale=1',
+            'sec_txt'     => 'View Campaigns',
+            'sec_url'     => 'campaign.php',
+            'image'       => 'assets/images/branding/hero-new-year.jpg',
+            'alt'         => 'TRUNK New Year Offers',
+        ],
+        [
+            'badge'       => '❤️ Valentine Week Specials',
+            'title'       => 'Make Valentine Week Unforgettable',
+            'subtitle'    => 'Handpicked gift hampers, perfumes, chocolates, watches & thoughtful surprises for the one you love.',
+            'primary_txt' => 'Shop Valentine Gifts',
+            'primary_url' => 'shop.php?category=valentine-special',
+            'sec_txt'     => 'All Gift Ideas',
+            'sec_url'     => 'shop.php?category=gifts-crafts-handmade',
+            'image'       => 'assets/images/branding/hero-valentine.jpg',
+            'alt'         => 'TRUNK Valentine Week Specials',
+        ],
+        [
+            'badge'       => '👨‍👩‍👧‍👦 Verified Nepali Sellers',
+            'title'       => 'Shopping for Yourself & Family',
+            'subtitle'    => 'From fashion & electronics to groceries, baby care & home living — everything your family needs in one trusted store.',
+            'primary_txt' => 'Browse Categories',
+            'primary_url' => '#categories-section',
+            'sec_txt'     => 'Start Shopping',
+            'sec_url'     => 'shop.php',
+            'image'       => 'assets/images/branding/hero-family.jpg',
+            'alt'         => 'TRUNK Shopping for Yourself and Family',
+        ],
+    ];
+  ?>
+
   <?php if ($heroBanners): ?>
-    <div id="trunkHeroCarousel" class="carousel slide trunk-hero-frame" data-bs-ride="carousel" data-bs-interval="5000">
+    <div id="trunkHeroCarousel" class="carousel slide carousel-fade trunk-hero-frame" data-bs-ride="carousel" data-bs-interval="4800" data-bs-pause="hover" data-bs-touch="true">
       <?php if (count($heroBanners) > 1): ?>
       <div class="carousel-indicators">
         <?php foreach ($heroBanners as $idx => $b): ?>
@@ -65,12 +114,10 @@ $catIcons = [
               <div class="trunk-hero-overlay"></div>
               <div class="trunk-hero-content px-4 px-md-5">
                 <div style="max-width:580px;">
-                  <span class="badge rounded-pill bg-white bg-opacity-20 border border-white border-opacity-25 px-3 py-2 mb-3">
-                    🇳🇵 Made in Nepal
-                  </span>
+                  <span class="trunk-hero-badge mb-3">🇳🇵 Made in Nepal</span>
                   <h1 class="display-6 fw-bold text-white mb-2"><?= e($b['title']) ?></h1>
                   <?php if (!empty($b['subtitle'])): ?>
-                    <p class="text-white-50 mb-4"><?= e($b['subtitle']) ?></p>
+                    <p class="text-white text-opacity-75 mb-4"><?= e($b['subtitle']) ?></p>
                   <?php endif; ?>
                   <div class="d-flex flex-wrap gap-2">
                     <a href="<?= e(safe_url($b['link_url'] ?? '', 'shop.php')) ?>" class="btn btn-trunk snow-cap"><?= e($b['button_text'] ?: 'Shop Now') ?> <i class="bi bi-arrow-right ms-1"></i></a>
@@ -83,23 +130,50 @@ $catIcons = [
         <?php endforeach; ?>
       </div>
       <?php if (count($heroBanners) > 1): ?>
-        <button class="carousel-control-prev" type="button" data-bs-target="#trunkHeroCarousel" data-bs-slide="prev"><span class="carousel-control-prev-icon"></span></button>
-        <button class="carousel-control-next" type="button" data-bs-target="#trunkHeroCarousel" data-bs-slide="next"><span class="carousel-control-next-icon"></span></button>
+        <button class="carousel-control-prev" type="button" data-bs-target="#trunkHeroCarousel" data-bs-slide="prev" aria-label="Previous slide"><span class="carousel-control-prev-icon"></span></button>
+        <button class="carousel-control-next" type="button" data-bs-target="#trunkHeroCarousel" data-bs-slide="next" aria-label="Next slide"><span class="carousel-control-next-icon"></span></button>
       <?php endif; ?>
     </div>
   <?php else: ?>
-    <div class="trunk-hero-banner trunk-hero-frame" style="background:var(--trunk-gradient);">
-      <div class="trunk-hero-content px-4 px-md-5">
-        <div style="max-width:580px;">
-          <span class="badge rounded-pill bg-white bg-opacity-20 border border-white border-opacity-25 px-3 py-2 mb-3">🇳🇵 Made in Nepal</span>
-          <h1 class="display-6 fw-bold text-white mb-2">Thoughtful Gifts &amp; Everyday Nepal Essentials</h1>
-          <p class="text-white-50 mb-4">Curated hampers, local crafts &amp; trusted Nepali sellers — delivered with care.</p>
-          <div class="d-flex flex-wrap gap-2">
-            <a href="shop.php" class="btn btn-light text-success fw-bold rounded-pill px-4">Shop Collection <i class="bi bi-arrow-right ms-1"></i></a>
-            <a href="#categories-section" class="btn btn-outline-light rounded-pill px-4">Explore Categories</a>
-          </div>
-        </div>
+    <div id="trunkHeroCarousel" class="carousel slide carousel-fade trunk-hero-frame" data-bs-ride="carousel" data-bs-interval="4800" data-bs-pause="hover" data-bs-touch="true">
+      <div class="carousel-indicators">
+        <?php foreach ($defaultBrandSlides as $idx => $s): ?>
+          <button type="button" data-bs-target="#trunkHeroCarousel" data-bs-slide-to="<?= $idx ?>" class="<?= $idx === 0 ? 'active' : '' ?>" aria-current="<?= $idx === 0 ? 'true' : 'false' ?>" aria-label="Slide <?= $idx + 1 ?>: <?= e($s['title']) ?>"></button>
+        <?php endforeach; ?>
       </div>
+      <div class="carousel-inner">
+        <?php foreach ($defaultBrandSlides as $idx => $s): ?>
+          <div class="carousel-item <?= $idx === 0 ? 'active' : '' ?>">
+            <div class="trunk-hero-banner">
+              <img src="<?= e($s['image']) ?>" alt="<?= e($s['alt']) ?>" class="trunk-hero-img" <?= $idx > 0 ? 'loading="lazy"' : '' ?>>
+              <div class="trunk-hero-overlay"></div>
+              <div class="trunk-hero-content">
+                <div style="max-width:540px;">
+                  <span class="trunk-hero-badge mb-3"><?= e($s['badge']) ?></span>
+                  <?php if ($idx === 0): ?>
+                    <h1 class="display-5 fw-bold text-white mb-3"><?= e($s['title']) ?></h1>
+                  <?php else: ?>
+                    <h2 class="display-5 fw-bold text-white mb-3"><?= e($s['title']) ?></h2>
+                  <?php endif; ?>
+                  <p class="text-white text-opacity-75 mb-4" style="font-size:1.05rem;">
+                    <?= e($s['subtitle']) ?>
+                  </p>
+                  <div class="d-flex flex-wrap gap-2">
+                    <a href="<?= e($s['primary_url']) ?>" class="btn btn-light text-dark fw-bold rounded-pill px-4 py-2 snow-cap">
+                      <?= e($s['primary_txt']) ?> <i class="bi bi-arrow-right ms-1"></i>
+                    </a>
+                    <a href="<?= e($s['sec_url']) ?>" class="btn btn-outline-light rounded-pill px-4 py-2">
+                      <?= e($s['sec_txt']) ?>
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        <?php endforeach; ?>
+      </div>
+      <button class="carousel-control-prev" type="button" data-bs-target="#trunkHeroCarousel" data-bs-slide="prev" aria-label="Previous slide" style="width:48px;"><span class="carousel-control-prev-icon"></span></button>
+      <button class="carousel-control-next" type="button" data-bs-target="#trunkHeroCarousel" data-bs-slide="next" aria-label="Next slide" style="width:48px;"><span class="carousel-control-next-icon"></span></button>
     </div>
   <?php endif; ?>
   </div>
