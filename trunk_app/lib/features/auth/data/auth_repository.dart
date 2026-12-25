@@ -33,25 +33,30 @@ class AuthRepository {
     return AuthResponse.fromJson(res.data as Map<String, dynamic>);
   }
 
-  Future<void> sendOtp(String email, String purpose) async {
-    await _client.post(
+  Future<Map<String, dynamic>> sendOtp(String email, String purpose) async {
+    final res = await _client.post(
       ApiEndpoints.authOtpSend,
       data: OtpRequest(email: email, purpose: purpose).toJson(),
     );
+    return (res.data as Map<String, dynamic>?) ?? {};
   }
 
-  Future<bool> verifyOtp(String email, String otp, String purpose) async {
+  Future<({bool verified, String? verificationToken})> verifyOtp(String email, String otp, String purpose) async {
     final res = await _client.post(
       ApiEndpoints.authOtpVerify,
       data: OtpVerifyRequest(email: email, otp: otp, purpose: purpose).toJson(),
     );
     final data = res.data as Map<String, dynamic>;
-    return data['verified'] == true;
+    return (
+      verified: data['verified'] == true,
+      verificationToken: data['verification_token'] as String?,
+    );
   }
 
   Future<AuthResponse> setPassword({
     required String email,
     required String otp,
+    String? verificationToken,
     required String password,
     String purpose = 'password_reset',
   }) async {
@@ -60,6 +65,7 @@ class AuthRepository {
       data: SetPasswordRequest(
         email: email,
         otp: otp,
+        verificationToken: verificationToken,
         password: password,
         purpose: purpose,
       ).toJson(),

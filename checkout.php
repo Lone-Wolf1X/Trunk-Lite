@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/includes/product_helpers.php';
+require_once __DIR__ . '/includes/delivery_helpers.php';
+require_once __DIR__ . '/includes/payment_methods_helper.php';
 
 $cart = cart_items();
 if (!$cart) {
@@ -51,9 +53,11 @@ if (!$lines) {
 
 $codEnabledGlobal = setting('cod_enabled', '0') === '1';
 $codAllowed = $codEnabledGlobal && !$anyPayFirstOnly;
-$valleyFee = (float) setting('delivery_fee_valley', '120');
-$esewaNo = setting('esewa_number', '9800000001');
-$khaltiNo = setting('khalti_number', '9800000002');
+$freeThreshold = global_free_delivery_threshold();
+$defaultDeliveryFee = default_delivery_fee();
+$activeMethods = get_payment_methods(db(), true);
+$wallets = array_values(array_filter($activeMethods, static fn(array $m): bool => ($m['type'] ?? '') === 'wallet'));
+$banks = array_values(array_filter($activeMethods, static fn(array $m): bool => ($m['type'] ?? '') === 'bank'));
 
 // Load existing Guest ID & saved addresses
 $existingGuest = null;
@@ -85,7 +89,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $locationBrief = trim((string) ($_POST['location_brief'] ?? ''));
     $giftMessage = trim((string) ($_POST['gift_message'] ?? ''));
     $saveAddress = isset($_POST['save_address']);
-    $zone = ($_POST['delivery_zone'] ?? 'valley') === 'outside' ? 'outside' : 'valley';
     $requestedPay = ($_POST['payment_type'] ?? 'pay_first') === 'cod' ? 'cod' : 'pay_first';
 
     // If user picked a saved address from Address Book, populate from DB
@@ -140,14 +143,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $paymentType = ($requestedPay === 'cod' && $codAllowed) ? 'cod' : 'pay_first';
-    $deliveryFee = $zone === 'outside' ? 250.0 : ($subtotal >= 2000 ? 0.0 : $valleyFee);
+    $deliveryQuote = calculate_delivery_quote(db(), $subtotal, $province, $district, $municipality);
+    if (!$deliveryQuote['deliverable']) {
+        $errors[] = (string) $deliveryQuote['reason'];
+    }
+    $deliveryFee = (float) $deliveryQuote['fee'];
     $total = $subtotal + $deliveryFee;
 
     // Manual Pay First voucher / ref handling right on checkout
-    $payMethod = (string) ($_POST['pay_method'] ?? 'bank_qr');
-    if (!in_array($payMethod, ['bank_qr', 'esewa', 'khalti', 'bank_transfer'], true)) {
-        $payMethod = 'bank_qr';
-    }
+    $methodId = (int) ($_POST['method_id'] ?? 0);
+    $selectedPm = $methodId > 0 ? get_payment_method_by_id(db(), $methodId) : null;
+    $payMethod = payment_method_enum($selectedPm, (string) ($_POST['pay_method'] ?? 'bank_qr'));
+    $payMethodLabel = $selectedPm ? (string) $selectedPm['title'] : strtoupper(str_replace('_', ' ', $payMethod));
     $txnRef = trim((string) ($_POST['transaction_ref'] ?? ''));
     $hasUpload = !empty($_FILES['proof_image']['name']);
     $proofPath = $hasUpload ? safe_upload_image($_FILES['proof_image'], 'proofs') : null;
@@ -155,12 +162,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($hasUpload && $proofPath === null) {
         $errors[] = 'Invalid voucher file. Please upload a JPG, PNG, or WebP screenshot (max 5MB).';
     }
+    if ($paymentType === 'pay_first') {
+        if ($txnRef !== '' && $proofPath === null) {
+            $errors[] = 'Please upload your payment screenshot along with your Transaction ID (or leave both blank to pay on the next step).';
+        } elseif ($txnRef === '' && $proofPath !== null) {
+            $errors[] = 'Please enter your Transaction ID along with your payment screenshot (or leave both blank to pay on the next step).';
+        }
+    }
 
     if ($paymentType === 'pay_first' && $txnRef !== '') {
         $dupStmt = db()->prepare('SELECT payment_id FROM payments WHERE txn_ref = ? LIMIT 1');
         $dupStmt->execute([$txnRef]);
         if ($dupStmt->fetchColumn()) {
-            $errors[] = "Transaction reference '{$txnRef}' has already been used. Please enter a unique reference.";
+            $errors[] = "Duplicate transaction ID '{$txnRef}' detected! It has already been used on another order.";
         }
     }
 
@@ -263,10 +277,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         deduct_order_stock($pdo, $lines);
 
         if ($paymentType === 'pay_first' && $hasProof) {
-            $pdo->prepare(
-                'INSERT INTO payments (order_id, method, amount_npr, txn_ref, proof_path)
-                 VALUES (?, ?, ?, ?, ?)'
-            )->execute([$orderId, $payMethod, $total, $txnRef !== '' ? $txnRef : null, $proofPath]);
+            try {
+                $pdo->prepare(
+                    'INSERT INTO payments (order_id, method_id, method, method_label, amount_npr, txn_ref, proof_path)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)'
+                )->execute([
+                    $orderId,
+                    $selectedPm ? (int) $selectedPm['method_id'] : null,
+                    $payMethod,
+                    $payMethodLabel,
+                    $total,
+                    $txnRef !== '' ? $txnRef : null,
+                    $proofPath,
+                ]);
+            } catch (Throwable $colErr) {
+                $pdo->prepare(
+                    'INSERT INTO payments (order_id, method, amount_npr, txn_ref, proof_path)
+                     VALUES (?, ?, ?, ?, ?)'
+                )->execute([$orderId, $payMethod, $total, $txnRef !== '' ? $txnRef : null, $proofPath]);
+            }
+            notify_panel(
+                'admin',
+                null,
+                'payment_proof',
+                'Payment Proof Uploaded',
+                "Order {$orderNumber} ({$payMethodLabel}) awaiting verification · Ref: {$txnRef}",
+                '/admin/orders.php?queue=needs_verify'
+            );
         }
 
         $logNote = 'Order placed (' . guest_code($customerId) . ')' . ($hasProof ? ' with payment voucher' : '');
@@ -349,7 +386,11 @@ require __DIR__ . '/includes/header.php';
               <select name="saved_address_id" id="savedAddressSelect" class="form-select form-select-sm rounded-3">
                 <option value="0">-- Enter a new address below --</option>
                 <?php foreach ($savedAddresses as $sa): ?>
-                  <option value="<?= (int) $sa['address_id'] ?>" <?= (int) $sa['is_default'] === 1 ? 'selected' : '' ?>>
+                  <option value="<?= (int) $sa['address_id'] ?>"
+                          data-province="<?= e($sa['province']) ?>"
+                          data-district="<?= e($sa['district']) ?>"
+                          data-municipality="<?= e($sa['municipality']) ?>"
+                          <?= (int) $sa['is_default'] === 1 ? 'selected' : '' ?>>
                     [<?= e($sa['label']) ?>] <?= e($sa['recipient_name']) ?> — <?= e($sa['municipality']) ?>-<?= (int) $sa['ward_no'] ?>, <?= e($sa['district']) ?> (<?= e($sa['location_brief']) ?>)
                   </option>
                 <?php endforeach; ?>
@@ -372,14 +413,16 @@ require __DIR__ . '/includes/header.php';
               <label class="form-label small fw-semibold">Email (optional)</label>
               <input type="email" name="email" value="<?= e($existingGuest['email'] ?? '') ?>" placeholder="you@example.com" class="form-control rounded-3">
             </div>
-            <div class="col-md-6">
-              <label class="form-label small fw-semibold">Delivery Zone *</label>
-              <select name="delivery_zone" id="deliveryZone" class="form-select rounded-3">
-                <option value="valley">Kathmandu Valley (Pathao — <?= $subtotal >= 2000 ? 'Free' : money($valleyFee) ?>)</option>
-                <option value="outside">Outside Valley (NCM — NPR 250.00)</option>
-              </select>
+            <div class="col-md-6 d-flex align-items-end">
+              <div class="w-100 rounded-3 border px-3 py-2 small bg-light">
+                <i class="bi bi-truck me-1 text-success"></i>
+                Free delivery on orders <strong>NPR <?= number_format($freeThreshold, 0) ?>+</strong> in eligible areas.
+              </div>
             </div>
 
+            <div class="col-12">
+              <div id="locationError" class="alert alert-danger small py-2 rounded-3 d-none mb-0"></div>
+            </div>
             <div class="col-md-6">
               <label class="form-label small fw-semibold">Province *</label>
               <select name="province" id="province" class="form-select rounded-3" required></select>
@@ -415,74 +458,122 @@ require __DIR__ . '/includes/header.php';
           </div>
 
           <hr class="my-4">
-          <h2 class="h5 fw-bold mb-3">2. Scan QR / eSewa / Khalti &amp; Upload Voucher</h2>
-
-          <div class="rounded-4 p-3 p-md-4 mb-3 border" style="background:var(--trunk-mint-bg);border-color:#c6e6d2 !important;">
-            <div class="row g-3 align-items-center">
-              <div class="col-sm-5 text-center">
-                <div class="bg-white p-2 rounded-3 border d-inline-block">
-                  <!-- Crisp Random Demo Store QR SVG -->
-                  <svg width="130" height="130" viewBox="0 0 29 29" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges" aria-label="TRUNK Payment QR">
-                    <rect width="29" height="29" fill="#ffffff"/>
-                    <path fill="#1F2D26" d="M1,1h7v7h-7z M2,2v5h5v-5z M3,3h3v3h-3z M21,1h7v7h-7z M22,2v5h5v-5z M23,3h3v3h-3z M1,21h7v7h-7z M2,22v5h5v-5z M3,23h3v3h-3z"/>
-                    <path fill="#2E8B57" d="M10,2h2v2h-2z M14,1h3v2h-3z M11,5h4v2h-4z M17,4h2v3h-2z M10,9h2v3h-2z M14,8h3v3h-3z M19,10h2v2h-2z M23,10h4v2h-4z M2,10h3v2h-3z M7,12h2v4h-2z M11,13h4v3h-4z M17,14h2v3h-2z M21,14h3v2h-3z M26,13h2v4h-2z M3,15h3v3h-3z M9,18h3v2h-3z M14,18h2v4h-2z M18,19h4v2h-4z M24,18h3v3h-3z M10,22h2v5h-2z M14,24h3v3h-3z M19,23h3v2h-3z M24,23h4v4h-4z M20,27h3v1h-3z"/>
-                  </svg>
-                </div>
-                <div class="small fw-bold mt-1" style="color:var(--trunk-blue);">Scan Fonepay / Bank QR</div>
-              </div>
-              <div class="col-sm-7">
-                <div class="small fw-bold text-uppercase mb-2" style="color:var(--trunk-emerald);">Manual Wallet Numbers</div>
-                <div class="bg-white rounded-3 p-2 px-3 border mb-2 d-flex justify-content-between align-items-center">
-                  <span class="small fw-bold text-success">eSewa</span>
-                  <code class="fs-6 fw-bold text-dark"><?= e($esewaNo) ?></code>
-                </div>
-                <div class="bg-white rounded-3 p-2 px-3 border mb-2 d-flex justify-content-between align-items-center">
-                  <span class="small fw-bold" style="color:#5c2d91;">Khalti</span>
-                  <code class="fs-6 fw-bold text-dark"><?= e($khaltiNo) ?></code>
-                </div>
-                <div class="small text-muted">Pay the total shown on the right, then upload your voucher/screenshot below.</div>
-              </div>
-            </div>
-          </div>
-
-          <div class="row g-3">
-            <div class="col-md-6">
-              <label class="form-label small fw-semibold">Paid Via</label>
-              <select name="pay_method" class="form-select rounded-3">
-                <option value="bank_qr">Fonepay / Bank QR</option>
-                <option value="esewa">eSewa</option>
-                <option value="khalti">Khalti</option>
-                <option value="bank_transfer">Bank Transfer</option>
-              </select>
-            </div>
-            <div class="col-md-6">
-              <label class="form-label small fw-semibold">Transaction Ref / Remarks</label>
-              <input type="text" name="transaction_ref" placeholder="e.g. TXN123456" class="form-control rounded-3">
-            </div>
-            <div class="col-12">
-              <label class="form-label small fw-semibold">Upload Payment Voucher / Screenshot (JPG, PNG, WebP)</label>
-              <input type="file" name="proof_image" accept="image/jpeg,image/png,image/webp" class="form-control rounded-3">
-              <div class="form-text">Order will be placed as <strong>Payment Pending &amp; Awaiting Confirmation</strong> until verified.</div>
-            </div>
-          </div>
+          <h2 class="h5 fw-bold mb-3">2. Payment Method &amp; Voucher</h2>
 
           <?php if ($codAllowed): ?>
-            <div class="mt-3 p-2 px-3 border rounded-3">
+            <div class="d-flex flex-wrap gap-3 mb-3 p-3 border rounded-3 bg-light">
               <label class="form-check-label small fw-semibold d-flex align-items-center gap-2">
-                <input type="radio" name="payment_type" value="pay_first" class="form-check-input" checked> Pay First (QR / eSewa / Khalti)
-                <input type="radio" name="payment_type" value="cod" class="form-check-input ms-3"> Cash on Delivery (COD)
+                <input type="radio" name="payment_type" value="pay_first" class="form-check-input payTypeRadio" checked> Pay First (Wallet / Bank QR)
+              </label>
+              <label class="form-check-label small fw-semibold d-flex align-items-center gap-2">
+                <input type="radio" name="payment_type" value="cod" class="form-check-input payTypeRadio"> Cash on Delivery (COD)
               </label>
             </div>
           <?php else: ?>
             <input type="hidden" name="payment_type" value="pay_first">
+            <div class="small text-muted mb-3">
+              <i class="bi bi-info-circle me-1"></i>Prepayment is required for this order (COD is disabled).
+            </div>
           <?php endif; ?>
 
-          <button type="submit" class="btn btn-trunk w-100 mt-4 py-2 snow-cap">
+          <div id="payFirstFields">
+            <div class="rounded-4 p-3 p-md-4 mb-3 border" style="background:var(--trunk-mint-bg);border-color:#c6e6d2 !important;">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <div class="small fw-bold text-uppercase" style="color:var(--trunk-emerald);">Active Wallets &amp; Bank Accounts</div>
+                <?php if ($wallets && $banks): ?>
+                  <ul class="nav nav-pills gap-1" role="tablist">
+                    <li class="nav-item" role="presentation">
+                      <button class="nav-link active btn-sm py-1 px-2 rounded-pill small" data-bs-toggle="pill" data-bs-target="#co-wallets" type="button">Wallets</button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                      <button class="nav-link btn-sm py-1 px-2 rounded-pill small" data-bs-toggle="pill" data-bs-target="#co-banks" type="button">Banks</button>
+                    </li>
+                  </ul>
+                <?php endif; ?>
+              </div>
+
+              <?php if (!$activeMethods): ?>
+                <div class="small text-muted">Place your order and pay on the next step or contact support on WhatsApp.</div>
+              <?php else: ?>
+                <div class="tab-content">
+                  <?php
+                    $renderCoCards = static function (array $list): void {
+                        echo '<div class="row g-2">';
+                        foreach ($list as $pm) {
+                            $qr = trim((string) ($pm['qr_image_path'] ?? ''));
+                            $isBank = ($pm['type'] ?? '') === 'bank';
+                            echo '<div class="col-md-6">';
+                            echo '<div class="bg-white rounded-3 p-2 px-3 border h-100">';
+                            echo '<div class="d-flex justify-content-between align-items-center mb-1">';
+                            echo '<span class="small fw-bold" style="color:var(--trunk-blue);">' . e((string) $pm['title']) . '</span>';
+                            echo '<button type="button" class="btn btn-sm btn-link text-decoration-none py-0 px-1 copy-acc-btn" data-copy="' . e((string) $pm['account_number']) . '"><i class="bi bi-copy me-1"></i>Copy</button>';
+                            echo '</div>';
+                            echo '<div class="small fw-semibold text-dark">' . e((string) $pm['account_name']) . '</div>';
+                            if ($isBank && !empty($pm['branch_name'])) {
+                                echo '<div class="small text-muted">Branch: ' . e((string) $pm['branch_name']) . '</div>';
+                            }
+                            echo '<code class="small fw-bold text-success d-block mb-1">' . e((string) $pm['account_number']) . '</code>';
+                            if ($qr !== '') {
+                                echo '<div class="mt-2 d-flex align-items-center gap-2">';
+                                echo '<img src="' . e($qr) . '" alt="QR" class="border rounded-2" style="width:64px;height:64px;object-fit:contain;">';
+                                echo '<a href="' . e($qr) . '" download="' . e((string) $pm['code']) . '-qr.png" class="btn btn-sm btn-outline-success rounded-pill py-0 px-2">Save QR</a>';
+                                echo '</div>';
+                            }
+                            echo '</div></div>';
+                        }
+                        echo '</div>';
+                    };
+                  ?>
+                  <?php if ($wallets): ?>
+                    <div class="tab-pane fade show active" id="co-wallets"><?php $renderCoCards($wallets); ?></div>
+                  <?php endif; ?>
+                  <?php if ($banks): ?>
+                    <div class="tab-pane fade <?= !$wallets ? 'show active' : '' ?>" id="co-banks"><?php $renderCoCards($banks); ?></div>
+                  <?php endif; ?>
+                </div>
+              <?php endif; ?>
+              <div class="small text-muted mt-2">Pay the exact total, then upload your screenshot &amp; transaction ID now — or leave blank to pay on the next page.</div>
+            </div>
+
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label class="form-label small fw-semibold">Paid Via Account</label>
+                <select name="method_id" class="form-select rounded-3">
+                  <?php if ($activeMethods): ?>
+                    <?php foreach ($activeMethods as $pm): ?>
+                      <option value="<?= (int) $pm['method_id'] ?>"><?= e((string) $pm['title']) ?> (<?= e((string) $pm['account_number']) ?>)</option>
+                    <?php endforeach; ?>
+                  <?php else: ?>
+                    <option value="0">Bank / Wallet QR</option>
+                  <?php endif; ?>
+                </select>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label small fw-semibold">Transaction Ref / Remarks</label>
+                <input type="text" name="transaction_ref" maxlength="120" placeholder="e.g. TXN123456" class="form-control rounded-3">
+              </div>
+              <div class="col-12">
+                <label class="form-label small fw-semibold">Upload Payment Voucher / Screenshot (JPG, PNG, WebP)</label>
+                <input type="file" name="proof_image" accept="image/jpeg,image/png,image/webp" class="form-control rounded-3">
+                <div class="form-text">Order stays <strong>Payment Pending Verification</strong> until Admin approves against our bank/wallet statement.</div>
+              </div>
+            </div>
+          </div>
+
+          <div id="deliveryQuoteBanner" class="alert alert-light border small rounded-3 py-2 mt-3 mb-0">
+            <i class="bi bi-geo-alt me-1 text-success"></i>
+            <span id="deliveryQuoteText">Select your delivery location to calculate exact delivery availability &amp; fee.</span>
+          </div>
+
+          <button type="submit" id="checkoutSubmitBtn" class="btn btn-trunk w-100 mt-3 py-2 snow-cap">
             Place Order &amp; Submit Voucher <i class="bi bi-check2-circle ms-1"></i>
           </button>
         </form>
       </div>
 
+      <?php
+        $initFee = $subtotal >= $freeThreshold ? 0.0 : $defaultDeliveryFee;
+      ?>
       <div class="col-lg-5">
         <div class="bg-white border rounded-4 p-4 shadow-sm sticky-top" style="top:84px;">
           <h2 class="h5 fw-bold mb-3">Order Summary</h2>
@@ -500,12 +591,19 @@ require __DIR__ . '/includes/header.php';
             <span class="fw-semibold"><?= money($subtotal) ?></span>
           </div>
           <div class="d-flex justify-content-between small mb-2">
-            <span class="text-muted">Estimated Delivery</span>
-            <span id="estDelivery"><?= $subtotal >= 2000 ? 'Free' : money($valleyFee) ?></span>
+            <span class="text-muted">Delivery Charge</span>
+            <span id="estDelivery"><?= $initFee <= 0 ? 'Free' : money($initFee) ?></span>
           </div>
           <div class="d-flex justify-content-between fw-bold fs-5 pt-2 border-top" style="color:var(--trunk-blue);">
             <span>Total Payable</span>
-            <span id="estTotal"><?= money($subtotal + ($subtotal >= 2000 ? 0 : $valleyFee)) ?></span>
+            <span id="estTotal"><?= money($subtotal + $initFee) ?></span>
+          </div>
+          <div class="small text-muted mt-2" id="freeDeliveryHint">
+            <?php if ($subtotal >= $freeThreshold): ?>
+              <span class="text-success fw-semibold"><i class="bi bi-check-circle me-1"></i>Order qualifies for NPR <?= number_format($freeThreshold, 0) ?>+ free delivery in eligible areas.</span>
+            <?php else: ?>
+              Add <strong><?= money($freeThreshold - $subtotal) ?></strong> more for NPR <?= number_format($freeThreshold, 0) ?>+ free delivery in eligible areas.
+            <?php endif; ?>
           </div>
         </div>
       </div>
@@ -519,18 +617,59 @@ document.addEventListener('DOMContentLoaded', () => {
   window.initNepalAddressPicker('');
 
   const sub = <?= json_encode($subtotal) ?>;
-  const valleyFee = <?= json_encode($subtotal >= 2000 ? 0.0 : $valleyFee) ?>;
-  const sel = document.getElementById('deliveryZone');
-  const fmt = n => 'NPR ' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  sel?.addEventListener('change', () => {
-    const fee = sel.value === 'outside' ? 250 : valleyFee;
-    document.getElementById('estDelivery').textContent = fee === 0 ? 'Free' : fmt(fee);
-    document.getElementById('estTotal').textContent = fmt(sub + fee);
-  });
-
-  // Toggle required on new address inputs when a saved address is selected
   const savedSel = document.getElementById('savedAddressSelect');
   const newBox = document.getElementById('newAddressFields');
+  const provEl = document.getElementById('province');
+  const distEl = document.getElementById('district');
+  const munEl = document.getElementById('municipality');
+  const quoteBanner = document.getElementById('deliveryQuoteBanner');
+  const quoteText = document.getElementById('deliveryQuoteText');
+  const submitBtn = document.getElementById('checkoutSubmitBtn');
+
+  const refreshDeliveryQuote = async () => {
+    const usingSaved = savedSel && savedSel.value !== '0';
+    let prov = '', dist = '', mun = '';
+    if (usingSaved) {
+      const opt = savedSel.options[savedSel.selectedIndex];
+      prov = opt?.dataset?.province || '';
+      dist = opt?.dataset?.district || '';
+      mun = opt?.dataset?.municipality || '';
+    } else {
+      prov = provEl?.value || '';
+      dist = distEl?.value || '';
+      mun = munEl?.value || '';
+    }
+
+    try {
+      const url = 'api/delivery-quote.php?subtotal=' + encodeURIComponent(sub)
+        + '&province=' + encodeURIComponent(prov)
+        + '&district=' + encodeURIComponent(dist)
+        + '&municipality=' + encodeURIComponent(mun);
+      const r = await fetch(url);
+      const q = await r.json();
+      if (!q || !q.ok) return;
+
+      document.getElementById('estDelivery').textContent = q.deliverable ? q.fee_formatted : 'Unavailable';
+      document.getElementById('estTotal').textContent = q.deliverable ? q.total_formatted : 'Unavailable';
+
+      if (quoteBanner && quoteText) {
+        if (!q.deliverable) {
+          quoteBanner.className = 'alert alert-danger small rounded-3 py-2 mt-3 mb-0';
+          quoteText.textContent = q.reason;
+          if (submitBtn) submitBtn.disabled = true;
+        } else {
+          quoteBanner.className = q.is_free
+            ? 'alert alert-success small rounded-3 py-2 mt-3 mb-0'
+            : 'alert alert-light border small rounded-3 py-2 mt-3 mb-0';
+          quoteText.textContent = q.reason + (q.location_selected ? (' — Delivery: ' + q.fee_formatted) : '');
+          if (submitBtn) submitBtn.disabled = false;
+        }
+      }
+    } catch (_) {}
+  };
+
+  [provEl, distEl, munEl].forEach(el => el?.addEventListener('change', refreshDeliveryQuote));
+
   const syncSaved = () => {
     if (!savedSel || !newBox) return;
     const usingSaved = savedSel.value !== '0';
@@ -540,14 +679,38 @@ document.addEventListener('DOMContentLoaded', () => {
         el.required = !usingSaved;
       }
     });
+    refreshDeliveryQuote();
   };
   savedSel?.addEventListener('change', syncSaved);
   syncSaved();
+  if (!savedSel) refreshDeliveryQuote();
+
+  // Copy account number & Pay First / COD toggle
+  document.querySelectorAll('.copy-acc-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const val = btn.getAttribute('data-copy') || '';
+      if (!val || !navigator.clipboard?.writeText) return;
+      navigator.clipboard.writeText(val).then(() => {
+        const prev = btn.innerHTML;
+        btn.innerHTML = '<i class="bi bi-check2 me-1"></i>Copied';
+        setTimeout(() => { btn.innerHTML = prev; }, 1600);
+      });
+    });
+  });
+
+  const payFields = document.getElementById('payFirstFields');
+  const syncPayType = () => {
+    const chosen = document.querySelector('.payTypeRadio:checked');
+    if (!payFields || !chosen) return;
+    payFields.style.display = chosen.value === 'cod' ? 'none' : '';
+  };
+  document.querySelectorAll('.payTypeRadio').forEach(r => r.addEventListener('change', syncPayType));
+  syncPayType();
 
   // Auto-draft non-sensitive checkout fields in sessionStorage so refresh doesn't lose typing
   const draftKey = 'trunk_checkout_draft';
   const form = document.querySelector('form[action="checkout.php"]');
-  const draftFields = ['ship_name', 'ship_phone', 'email', 'location_brief', 'gift_message', 'transaction_ref', 'delivery_zone', 'pay_method'];
+  const draftFields = ['ship_name', 'ship_phone', 'email', 'location_brief', 'gift_message', 'transaction_ref', 'method_id'];
   try {
     const saved = JSON.parse(sessionStorage.getItem(draftKey) || '{}');
     draftFields.forEach(name => {

@@ -10,12 +10,14 @@ import '../widgets/auth_form_field.dart';
 class SetPasswordScreen extends StatefulWidget {
   final String email;
   final String otp;
+  final String? verificationToken;
   final String purpose;
 
   const SetPasswordScreen({
     super.key,
     required this.email,
     required this.otp,
+    this.verificationToken,
     this.purpose = 'password_reset',
   });
 
@@ -42,6 +44,7 @@ class _SetPasswordScreenState extends State<SetPasswordScreen> {
     final ok = await auth.setPassword(
       email: widget.email,
       otp: widget.otp,
+      verificationToken: widget.verificationToken,
       password: _passCtrl.text,
       purpose: widget.purpose,
     );

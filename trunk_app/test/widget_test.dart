@@ -1,11 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:trunk_app/app.dart';
+import 'package:trunk_app/core/services/app_update_service.dart';
+import 'package:trunk_app/core/theme/theme_provider.dart';
 import 'package:trunk_app/features/auth/presentation/providers/auth_provider.dart';
 import 'package:trunk_app/features/cart/data/cart_models.dart';
 import 'package:trunk_app/features/cart/presentation/providers/cart_provider.dart';
 import 'package:trunk_app/features/home/data/home_models.dart';
 import 'package:trunk_app/features/home/presentation/providers/home_provider.dart';
+import 'package:trunk_app/features/notifications/presentation/providers/notifications_provider.dart';
 import 'package:trunk_app/features/orders/data/order_models.dart';
 import 'package:trunk_app/features/orders/presentation/providers/orders_provider.dart';
 import 'package:trunk_app/features/products/data/product_models.dart';
@@ -21,6 +24,7 @@ void main() {
     await tester.pumpWidget(
       MultiProvider(
         providers: [
+          ChangeNotifierProvider<ThemeProvider>(create: (_) => ThemeProvider()),
           ChangeNotifierProvider<AuthProvider>(create: (_) => AuthProvider()),
           ChangeNotifierProvider<HomeProvider>(create: (_) => HomeProvider()),
           ChangeNotifierProvider<ProductsProvider>(create: (_) => ProductsProvider()),
@@ -30,6 +34,7 @@ void main() {
           ChangeNotifierProvider<OrdersProvider>(create: (_) => OrdersProvider()),
           ChangeNotifierProvider<ProfileProvider>(create: (_) => ProfileProvider()),
           ChangeNotifierProvider<WishlistProvider>(create: (_) => WishlistProvider()),
+          ChangeNotifierProvider<NotificationsProvider>(create: (_) => NotificationsProvider()),
         ],
         child: const TrunkApp(),
       ),
@@ -91,5 +96,20 @@ void main() {
 
     final cat = Category.fromJson({'id': 2, 'name': 'Beauty', 'slug': 'beauty', 'product_count': 10});
     expect(cat.categoryId, 2);
+
+    final rel = AppReleaseInfo.fromJson({
+      'data': {
+        'latest_version_code': 2,
+        'latest_version_name': '1.0.1',
+        'update_available': true,
+        'force_update': false,
+        'apk_url': 'https://nextgeninnovations.com.np/trunk/assets/uploads/apk/trunk-customer-v1.0.1.apk',
+        'sha256': 'abc123',
+        'file_size_bytes': 24000000,
+      },
+    });
+    expect(rel.latestVersionCode, 2);
+    expect(rel.updateAvailable, true);
+    expect(rel.sha256, 'abc123');
   });
 }

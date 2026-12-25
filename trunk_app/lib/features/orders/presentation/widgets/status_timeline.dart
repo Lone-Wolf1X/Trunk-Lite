@@ -23,10 +23,9 @@ class StatusTimeline extends StatelessWidget {
       );
     }
 
-    const steps = ['pending', 'confirmed', 'dispatched', 'delivered'];
-    const labels = ['Pending', 'Confirmed', 'Dispatched', 'Delivered'];
-    final mapped = currentStatus == 'packed' ? 'confirmed' : currentStatus;
-    final activeIdx = steps.indexOf(mapped);
+    const steps = ['pending', 'confirmed', 'packed', 'dispatched', 'delivered'];
+    const labels = ['Pending', 'Confirmed', 'Packed', 'Dispatched', 'Delivered'];
+    final activeIdx = steps.indexOf(currentStatus);
 
     return Row(
       children: List.generate(steps.length, (i) {

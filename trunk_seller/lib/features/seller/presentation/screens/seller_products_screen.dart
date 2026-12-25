@@ -18,6 +18,15 @@ class SellerProductsScreen extends StatefulWidget {
 class _SellerProductsScreenState extends State<SellerProductsScreen> {
   String _status = 'all';
 
+  static const _statuses = [
+    ('all', 'All'),
+    ('draft', 'Draft'),
+    ('returned', 'Returned'),
+    ('pending', 'Pending'),
+    ('approved', 'Live'),
+    ('rejected', 'Rejected'),
+  ];
+
   @override
   void initState() {
     super.initState();
@@ -32,18 +41,10 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
       appBar: AppBar(
         title: const Text('My Products'),
         actions: [
-          PopupMenuButton<String>(
-            icon: const Icon(Icons.filter_list),
-            onSelected: (v) {
-              setState(() => _status = v);
-              context.read<SellerProvider>().loadProducts(approvalStatus: v);
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'all', child: Text('All')),
-              PopupMenuItem(value: 'approved', child: Text('Approved')),
-              PopupMenuItem(value: 'pending', child: Text('Pending')),
-              PopupMenuItem(value: 'rejected', child: Text('Rejected')),
-            ],
+          TextButton.icon(
+            onPressed: () => context.push('/seller/products/bulk-csv'),
+            icon: const Icon(Icons.upload_file_outlined, size: 18),
+            label: const Text('Bulk CSV'),
           ),
         ],
       ),
@@ -52,42 +53,78 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
         icon: const Icon(Icons.add),
         label: const Text('Add Product'),
       ),
-      body: Consumer<SellerProvider>(
-        builder: (context, provider, _) {
-          if (provider.isLoading && provider.products.isEmpty) {
-            return const LoadingIndicator();
-          }
-          if (provider.products.isEmpty) {
-            return EmptyState(
-              title: 'No products found',
-              subtitle: 'Tap below to submit your first product.',
-              actionLabel: 'Add Product',
-              onAction: () => context.push('/seller/products/new'),
-            );
-          }
-
-          return RefreshIndicator(
-            onRefresh: () => provider.loadProducts(approvalStatus: _status),
+      body: Column(
+        children: [
+          SizedBox(
+            height: 46,
             child: ListView.separated(
-              padding: const EdgeInsets.all(AppSizes.lg),
-              itemCount: provider.products.length,
-              separatorBuilder: (_, __) => const SizedBox(height: AppSizes.xs),
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: AppSizes.lg, vertical: 6),
+              itemCount: _statuses.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
               itemBuilder: (_, i) {
-                final p = provider.products[i];
-                return SellerProductCard(
-                  product: p,
-                  onEdit: () => context.push('/seller/products/${p.productId}/edit'),
-                  onDelete: () async {
-                    final ok = await AppHelpers.showConfirmDialog(context, 'Deactivate Product', 'Deactivate ${p.name}?');
-                    if (ok && context.mounted) {
-                      await provider.deleteProduct(p.productId);
-                    }
+                final (val, label) = _statuses[i];
+                final selected = _status == val;
+                return ChoiceChip(
+                  label: Text(label),
+                  selected: selected,
+                  onSelected: (_) {
+                    setState(() => _status = val);
+                    context.read<SellerProvider>().loadProducts(approvalStatus: val);
                   },
                 );
               },
             ),
-          );
-        },
+          ),
+          Expanded(
+            child: Consumer<SellerProvider>(
+              builder: (context, provider, _) {
+                if (provider.isLoading && provider.products.isEmpty) {
+                  return const LoadingIndicator();
+                }
+                if (provider.products.isEmpty) {
+                  return EmptyState(
+                    title: 'No products found',
+                    subtitle: 'Add a single product or upload a CSV prepared on your PC.',
+                    actionLabel: 'Add Product',
+                    onAction: () => context.push('/seller/products/new'),
+                  );
+                }
+
+                return RefreshIndicator(
+                  onRefresh: () => provider.loadProducts(approvalStatus: _status),
+                  child: ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(AppSizes.lg, AppSizes.sm, AppSizes.lg, 88),
+                    itemCount: provider.products.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: AppSizes.xs),
+                    itemBuilder: (_, i) {
+                      final p = provider.products[i];
+                      return SellerProductCard(
+                        product: p,
+                        onEdit: () => context.push('/seller/products/${p.productId}/edit'),
+                        onSubmit: () async {
+                          final err = await provider.submitProduct(p.productId);
+                          if (!context.mounted) return;
+                          AppHelpers.showSnackBar(
+                            context,
+                            err ?? 'Submitted "${p.name}" for Admin review!',
+                            isError: err != null,
+                          );
+                        },
+                        onDelete: () async {
+                          final ok = await AppHelpers.showConfirmDialog(context, 'Deactivate Product', 'Deactivate ${p.name}?');
+                          if (ok && context.mounted) {
+                            await provider.deleteProduct(p.productId);
+                          }
+                        },
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }

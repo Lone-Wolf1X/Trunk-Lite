@@ -146,21 +146,37 @@ class AuthController
             json_error('Validation failed.', 422, $errors);
         }
 
-        if (!can_send_otp($this->pdo, $email)) {
-            json_error('Please wait 60 seconds before requesting another OTP.', 429);
+        $limit = can_send_otp_detailed($this->pdo, $email);
+        if (!$limit['allowed']) {
+            if (!empty($limit['retry_after'])) {
+                header('Retry-After: ' . (int) $limit['retry_after']);
+            }
+            json_response([
+                'ok'          => false,
+                'message'     => $limit['message'],
+                'retry_after' => (int) ($limit['retry_after'] ?? 60),
+            ], 429);
         }
 
         $otp = create_otp($this->pdo, $email, null, $purpose);
-        $sent = send_mail($email, 'Customer', 'Your TRUNK Verification Code', otp_email_html($otp, 'Customer'));
+        $sent = send_mail(
+            $email,
+            'Customer',
+            'Your TRUNK Verification Code',
+            otp_email_html($otp, 'Customer'),
+            otp_email_text($otp, 'Customer')
+        );
 
         if (!$sent) {
             json_error('Failed to send OTP email. Please try again.', 500);
         }
 
         json_response([
-            'ok'         => true,
-            'message'    => 'OTP sent',
-            'expires_in' => 600,
+            'ok'             => true,
+            'message'        => 'OTP sent',
+            'expires_in'     => OTP_VALIDITY_SECONDS,
+            'resend_in'      => OTP_RESEND_COOLDOWN,
+            'expires_at_utc' => otp_utc_now(OTP_VALIDITY_SECONDS),
         ]);
     }
 
@@ -168,7 +184,7 @@ class AuthController
     {
         $data = get_json_input();
         $email = strtolower(trim((string)($data['email'] ?? '')));
-        $otp = trim((string)($data['otp'] ?? ''));
+        $otp = preg_replace('/\D/', '', trim((string)($data['otp'] ?? '')));
         $purpose = trim((string)($data['purpose'] ?? 'email_verify'));
 
         $errors = [];
@@ -185,13 +201,22 @@ class AuthController
             json_error('Validation failed.', 422, $errors);
         }
 
-        if (!verify_otp($this->pdo, $email, $otp, $purpose)) {
-            json_error('Invalid or expired OTP.', 400);
+        $vRes = verify_otp_detailed($this->pdo, $email, $otp, $purpose, true);
+        if (!$vRes['ok']) {
+            $status = ($vRes['code'] ?? '') === 'locked' ? 429 : 400;
+            json_response([
+                'ok'                 => false,
+                'message'            => $vRes['message'],
+                'code'               => $vRes['code'],
+                'remaining_attempts' => (int) ($vRes['remaining_attempts'] ?? 0),
+            ], $status);
         }
 
+        $vToken = issue_otp_verification_token((int) $vRes['otp_id'], $email, $purpose);
         json_response([
-            'ok'       => true,
-            'verified' => true,
+            'ok'                 => true,
+            'verified'           => true,
+            'verification_token' => $vToken,
         ]);
     }
 
@@ -199,7 +224,8 @@ class AuthController
     {
         $data = get_json_input();
         $email = strtolower(trim((string)($data['email'] ?? '')));
-        $otp = trim((string)($data['otp'] ?? ''));
+        $otp = preg_replace('/\D/', '', trim((string)($data['otp'] ?? '')));
+        $verificationToken = trim((string)($data['verification_token'] ?? ''));
         $password = (string)($data['password'] ?? '');
         $purpose = trim((string)($data['purpose'] ?? 'email_verify'));
         $mobile = trim((string)($data['mobile'] ?? $data['phone'] ?? ''));
@@ -208,8 +234,8 @@ class AuthController
         if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $errors['email'] = 'Valid email is required.';
         }
-        if (!preg_match('/^\d{6}$/', $otp)) {
-            $errors['otp'] = '6-digit OTP is required.';
+        if ($verificationToken === '' && !preg_match('/^\d{6}$/', $otp)) {
+            $errors['otp'] = '6-digit OTP or verification_token is required.';
         }
         if (strlen($password) < 8) {
             $errors['password'] = 'Password must be at least 8 characters.';
@@ -224,8 +250,22 @@ class AuthController
             json_error('Validation failed.', 422, $errors);
         }
 
-        if (!verify_otp($this->pdo, $email, $otp, $purpose)) {
-            json_error('Invalid or expired OTP.', 400);
+        $verifiedOk = false;
+        if ($verificationToken !== '') {
+            $verifiedOk = validate_otp_verification_token($this->pdo, $verificationToken, $email, $purpose);
+            if (!$verifiedOk) {
+                json_error('Verification session expired or invalidated. Please verify OTP again.', 400);
+            }
+        } else {
+            $vRes = verify_otp_detailed($this->pdo, $email, $otp, $purpose, true);
+            if (!$vRes['ok']) {
+                json_response([
+                    'ok'                 => false,
+                    'message'            => $vRes['message'],
+                    'code'               => $vRes['code'],
+                    'remaining_attempts' => (int) ($vRes['remaining_attempts'] ?? 0),
+                ], ($vRes['code'] ?? '') === 'locked' ? 429 : 400);
+            }
         }
 
         $hash = password_hash($password, PASSWORD_DEFAULT);

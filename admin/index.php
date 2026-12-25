@@ -12,6 +12,8 @@ $disputedStl = (int) $pdo->query('SELECT COUNT(*) FROM settlements WHERE status 
 $pendingStlAmt = (float) $pdo->query('SELECT COALESCE(SUM(amount_npr), 0) FROM settlements WHERE status IN ("pending","processing")')->fetchColumn();
 $pendingReviews = (int) $pdo->query('SELECT COUNT(*) FROM product_reviews WHERE status IN ("pending","flagged")')->fetchColumn();
 $activeCampaigns = (int) $pdo->query('SELECT COUNT(*) FROM campaigns WHERE is_active = 1')->fetchColumn();
+$pendingSellers = (int) $pdo->query('SELECT COUNT(*) FROM vendors WHERE status = "pending"')->fetchColumn();
+$pendingKyc = (int) $pdo->query('SELECT COUNT(*) FROM vendors WHERE kyc_status = "pending"')->fetchColumn();
 $netComm = (float) $pdo->query('SELECT COALESCE(SUM(commission_npr), 0) FROM order_items WHERE earnings_credited = 1')->fetchColumn();
 
 $revTrend = $pdo->query('SELECT DATE(created_at) d, SUM(total_npr) t FROM orders WHERE created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY) GROUP BY DATE(created_at) ORDER BY d ASC')->fetchAll();
@@ -68,9 +70,9 @@ require __DIR__ . '/../includes/header.php';
         </a>
       </div>
       <div class="col-6 col-md-3">
-        <a href="sellers.php" class="card border rounded-4 p-3 text-decoration-none shadow-sm">
-          <div class="small text-muted">Sellers &amp; Onboarding</div>
-          <div class="fs-6 fw-bold mt-1" style="color:var(--trunk-emerald);">Manage &rarr;</div>
+        <a href="seller-hub.php#pending" class="card border rounded-4 p-3 text-decoration-none shadow-sm">
+          <div class="small text-muted">Seller Hub (Pending / KYC)</div>
+          <div class="fs-4 fw-bold" style="color:var(--trunk-emerald);"><?= $pendingSellers ?> <span class="fs-6 text-muted fw-normal">/ <?= $pendingKyc ?> KYC</span></div>
         </a>
       </div>
     </div>

@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/config/helpers.php';
+require_once __DIR__ . '/includes/payment_methods_helper.php';
 
 $orderNo = trim((string) ($_GET['order_no'] ?? $_POST['order_no'] ?? ''));
 $token = trim((string) ($_GET['token'] ?? $_POST['token'] ?? ''));
@@ -21,70 +22,25 @@ if ($orderNo !== '') {
     }
 }
 
+$activeMethods = get_payment_methods(db(), true);
+$wallets = array_values(array_filter($activeMethods, static fn(array $m): bool => ($m['type'] ?? '') === 'wallet'));
+$banks = array_values(array_filter($activeMethods, static fn(array $m): bool => ($m['type'] ?? '') === 'bank'));
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $order) {
     verify_csrf();
-    $method = (string) ($_POST['method'] ?? 'bank_qr');
-    if (!in_array($method, ['esewa', 'khalti', 'bank_transfer', 'bank_qr'], true)) {
-        $method = 'bank_qr';
-    }
-    $ref = trim((string) ($_POST['transaction_ref'] ?? ''));
-    $hasUpload = !empty($_FILES['proof_image']['name']);
-    $proofPath = $hasUpload ? safe_upload_image($_FILES['proof_image'], 'proofs') : null;
+    $res = submit_order_payment_proof(
+        db(),
+        $order,
+        [
+            'method_id' => (int) ($_POST['method_id'] ?? 0),
+            'method'    => (string) ($_POST['method'] ?? 'bank_qr'),
+            'txn_ref'   => (string) ($_POST['transaction_ref'] ?? ''),
+        ],
+        $_FILES['proof_image'] ?? [],
+        true
+    );
 
-    if ($hasUpload && $proofPath === null) {
-        flash('error', 'Invalid file. Please upload a valid JPG, PNG, or WebP image (max 5MB).');
-        redirect('payment.php?order_no=' . urlencode($order['order_number']) . '&token=' . urlencode($token));
-    }
-
-    if ($ref === '' && $proofPath === null) {
-        flash('error', 'Please enter your transaction reference ID or upload a payment screenshot.');
-        redirect('payment.php?order_no=' . urlencode($order['order_number']) . '&token=' . urlencode($token));
-    }
-
-    $pdo = db();
-
-    // Friendly check for duplicate or resubmitted txn_ref
-    if ($ref !== '') {
-        $dupStmt = $pdo->prepare(
-            'SELECT p.payment_id, o.order_number, o.payment_status
-             FROM payments p
-             JOIN orders o ON p.order_id = o.order_id
-             WHERE p.txn_ref = ?
-             LIMIT 1'
-        );
-        $dupStmt->execute([$ref]);
-        $dup = $dupStmt->fetch();
-        if ($dup) {
-            $msg = $dup['order_number'] === $order['order_number']
-                ? "This transaction reference ({$ref}) has already been submitted for this order ({$dup['payment_status']})."
-                : "This transaction reference ({$ref}) has already been used on another order. Please enter a unique transaction reference.";
-            flash('error', $msg);
-            redirect('payment.php?order_no=' . urlencode($order['order_number']) . '&token=' . urlencode($token));
-        }
-    }
-
-    try {
-        $pdo->prepare(
-            'INSERT INTO payments (order_id, method, amount_npr, txn_ref, proof_path)
-             VALUES (?, ?, ?, ?, ?)'
-        )->execute([
-            (int) $order['order_id'],
-            $method,
-            (float) $order['total_npr'],
-            $ref !== '' ? $ref : null,
-            $proofPath,
-        ]);
-
-        $pdo->prepare(
-            'UPDATE orders SET payment_status = "under_verification"
-             WHERE order_id = ? AND payment_status IN ("awaiting_proof", "rejected")'
-        )->execute([(int) $order['order_id']]);
-
-        flash('success', 'Payment proof submitted! Our team will verify it shortly.');
-    } catch (PDOException $e) {
-        error_log('Payment proof submit error: ' . $e->getMessage());
-        flash('error', 'This transaction reference could not be submitted (it may already exist). Please check and try again.');
-    }
+    flash($res['ok'] ? 'success' : 'error', (string) $res['message']);
     redirect('payment.php?order_no=' . urlencode($order['order_number']) . '&token=' . urlencode($token));
 }
 
@@ -138,60 +94,165 @@ require __DIR__ . '/includes/header.php';
       <?php endif; ?>
 
       <div class="bg-white border rounded-4 p-4 shadow-sm mb-4">
-        <div class="row g-3 align-items-center">
-          <div class="col-md-7">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+          <div>
             <div class="small text-muted">Order Number</div>
-            <div class="fs-5 fw-bold mb-2" style="color:var(--trunk-blue);"><?= e($order['order_number']) ?></div>
-            <div class="small text-muted">Amount to Pay</div>
-            <div class="fs-3 fw-bold mb-2" style="color:var(--trunk-emerald);"><?= money($order['total_npr']) ?></div>
+            <div class="fs-5 fw-bold mb-1" style="color:var(--trunk-blue);"><?= e($order['order_number']) ?></div>
             <div class="small">
               Payment Status:
-              <span class="badge rounded-pill bg-warning text-dark text-uppercase"><?= e(str_replace('_', ' ', $order['payment_status'])) ?></span>
+              <?php if ($order['payment_status'] === 'verified'): ?>
+                <span class="badge rounded-pill bg-success text-uppercase">Verified</span>
+              <?php elseif ($order['payment_status'] === 'under_verification'): ?>
+                <span class="badge rounded-pill bg-info text-dark text-uppercase">Pending Verification</span>
+              <?php elseif ($order['payment_status'] === 'rejected'): ?>
+                <span class="badge rounded-pill bg-danger text-uppercase">Rejected — Re-upload Proof</span>
+              <?php else: ?>
+                <span class="badge rounded-pill bg-warning text-dark text-uppercase"><?= e(str_replace('_', ' ', $order['payment_status'])) ?></span>
+              <?php endif; ?>
             </div>
           </div>
-          <div class="col-md-5 text-center">
-            <div class="border rounded-4 p-3 bg-light">
-              <i class="bi bi-qr-code fs-1" style="color:var(--trunk-blue);"></i>
-              <div class="small fw-bold mt-2"><?= e(app_config('company')) ?></div>
-              <div class="small text-muted">Fonepay / eSewa / Khalti QR<br>(Add remarks: <?= e($order['order_number']) ?>)</div>
-            </div>
+          <div class="text-md-end">
+            <div class="small text-muted">Exact Amount to Pay</div>
+            <div class="fs-2 fw-bold" style="color:var(--trunk-emerald);"><?= money($order['total_npr']) ?></div>
+            <div class="small text-muted">Remarks: <strong><?= e($order['order_number']) ?></strong></div>
           </div>
         </div>
       </div>
 
       <?php if ($order['payment_status'] === 'verified'): ?>
         <div class="alert alert-success rounded-4">
-          <i class="bi bi-check-circle-fill me-1"></i>Payment verified! Your order is being prepared for dispatch.
+          <i class="bi bi-check-circle-fill me-1"></i>Payment verified! Your order is confirmed and being prepared for dispatch.
         </div>
       <?php else: ?>
+        <?php if ($order['payment_status'] === 'under_verification'): ?>
+          <div class="alert alert-info rounded-4 border-info-subtle mb-4">
+            <i class="bi bi-hourglass-split me-1"></i>
+            <strong>Payment Pending Verification:</strong> Your payment proof has been received. Our team will verify it against our wallet/bank statement before confirming your order.
+          </div>
+        <?php elseif ($order['payment_status'] === 'rejected'): ?>
+          <div class="alert alert-danger rounded-4 mb-4">
+            <i class="bi bi-exclamation-triangle-fill me-1"></i>
+            <strong>Previous Proof Rejected:</strong> Please verify your payment and submit a clear screenshot with the correct unique Transaction ID below.
+          </div>
+        <?php endif; ?>
+
+        <div class="bg-white border rounded-4 p-4 shadow-sm mb-4">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+              <h2 class="h5 fw-bold mb-0">Step 1: Choose Wallet or Bank Account</h2>
+              <div class="small text-muted">Send <strong><?= money($order['total_npr']) ?></strong> to any active account below.</div>
+            </div>
+            <?php if ($wallets && $banks): ?>
+              <ul class="nav nav-pills nav-fill gap-2" id="payTabs" role="tablist">
+                <li class="nav-item" role="presentation">
+                  <button class="nav-link active btn-sm py-1 px-3 rounded-pill" id="wallet-tab" data-bs-toggle="pill" data-bs-target="#wallet-pane" type="button" role="tab">
+                    <i class="bi bi-wallet2 me-1"></i>Wallets (<?= count($wallets) ?>)
+                  </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                  <button class="nav-link btn-sm py-1 px-3 rounded-pill" id="bank-tab" data-bs-toggle="pill" data-bs-target="#bank-pane" type="button" role="tab">
+                    <i class="bi bi-bank me-1"></i>Bank Transfer (<?= count($banks) ?>)
+                  </button>
+                </li>
+              </ul>
+            <?php endif; ?>
+          </div>
+
+          <?php if (!$activeMethods): ?>
+            <div class="alert alert-warning rounded-3 mb-0">
+              No online wallet or bank accounts are currently configured. Please contact us on WhatsApp to complete payment.
+            </div>
+          <?php else: ?>
+            <div class="tab-content">
+              <?php
+                $renderMethods = static function (array $list): void {
+                    echo '<div class="row g-3">';
+                    foreach ($list as $pm) {
+                        $mid = (int) $pm['method_id'];
+                        $qr = trim((string) ($pm['qr_image_path'] ?? ''));
+                        $isBank = ($pm['type'] ?? '') === 'bank';
+                        echo '<div class="col-md-6">';
+                        echo '<div class="border rounded-4 p-3 h-100 d-flex flex-column justify-content-between" style="background:var(--trunk-mint-bg);border-color:#c6e6d2 !important;">';
+                        echo '<div>';
+                        echo '<div class="d-flex justify-content-between align-items-start gap-2 mb-2">';
+                        echo '<span class="fw-bold" style="color:var(--trunk-blue);">' . e((string) $pm['title']) . '</span>';
+                        echo '<span class="badge bg-white text-dark border small text-uppercase">' . e($isBank ? 'Bank' : 'Wallet') . '</span>';
+                        echo '</div>';
+                        echo '<div class="small text-muted">Account Name</div>';
+                        echo '<div class="fw-semibold small mb-2">' . e((string) $pm['account_name']) . '</div>';
+                        if ($isBank && !empty($pm['branch_name'])) {
+                            echo '<div class="small text-muted">Branch</div>';
+                            echo '<div class="fw-semibold small mb-2">' . e((string) $pm['branch_name']) . '</div>';
+                        }
+                        echo '<div class="small text-muted">' . ($isBank ? 'Account Number' : 'Wallet ID / Phone') . '</div>';
+                        echo '<div class="bg-white rounded-3 px-2 py-1 border d-flex justify-content-between align-items-center mb-2">';
+                        echo '<code class="fw-bold text-dark small">' . e((string) $pm['account_number']) . '</code>';
+                        echo '<button type="button" class="btn btn-sm btn-link text-decoration-none py-0 px-1 copy-acc-btn" data-copy="' . e((string) $pm['account_number']) . '"><i class="bi bi-copy me-1"></i>Copy</button>';
+                        echo '</div>';
+                        if (!empty($pm['instructions'])) {
+                            echo '<div class="small text-muted mb-2">' . e((string) $pm['instructions']) . '</div>';
+                        }
+                        echo '</div>';
+                        if ($qr !== '') {
+                            echo '<div class="bg-white border rounded-3 p-2 text-center mt-2">';
+                            echo '<img src="' . e($qr) . '" alt="' . e((string) $pm['title']) . ' QR" class="img-fluid rounded-2" style="max-height:170px;object-fit:contain;">';
+                            echo '<div class="mt-2 d-flex justify-content-center gap-2">';
+                            echo '<a href="' . e($qr) . '" download="' . e((string) $pm['code']) . '-qr.png" class="btn btn-sm btn-outline-success rounded-pill"><i class="bi bi-download me-1"></i>Save QR</a>';
+                            echo '<a href="' . e($qr) . '" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary rounded-pill"><i class="bi bi-zoom-in me-1"></i>Open</a>';
+                            echo '</div>';
+                            echo '</div>';
+                        }
+                        echo '</div></div>';
+                    }
+                    echo '</div>';
+                };
+              ?>
+              <?php if ($wallets): ?>
+                <div class="tab-pane fade show active" id="wallet-pane" role="tabpanel">
+                  <?php $renderMethods($wallets); ?>
+                </div>
+              <?php endif; ?>
+              <?php if ($banks): ?>
+                <div class="tab-pane fade <?= !$wallets ? 'show active' : '' ?>" id="bank-pane" role="tabpanel">
+                  <?php $renderMethods($banks); ?>
+                </div>
+              <?php endif; ?>
+            </div>
+          <?php endif; ?>
+        </div>
+
         <form method="post" action="payment.php" enctype="multipart/form-data" class="bg-white border rounded-4 p-4 shadow-sm mb-3">
           <?= csrf_field() ?>
           <input type="hidden" name="order_no" value="<?= e($order['order_number']) ?>">
           <input type="hidden" name="token" value="<?= e($token) ?>">
-          <h2 class="h5 fw-bold mb-3">Upload Payment Proof</h2>
+          <h2 class="h5 fw-bold mb-1">Step 2: Upload Payment Proof</h2>
+          <p class="small text-muted mb-3">Both Transaction ID and Payment Screenshot are required. Your order stays <strong>Payment Pending Verification</strong> until manually confirmed.</p>
           <div class="row g-3">
             <div class="col-md-6">
-              <label class="form-label small fw-semibold">Payment Method</label>
-              <select name="method" class="form-select rounded-3">
-                <option value="bank_qr">Fonepay / Bank QR</option>
-                <option value="esewa">eSewa</option>
-                <option value="khalti">Khalti</option>
-                <option value="bank_transfer">Bank Transfer</option>
+              <label class="form-label small fw-semibold">Payment Account Used *</label>
+              <select name="method_id" class="form-select rounded-3" required>
+                <?php if ($activeMethods): ?>
+                  <?php foreach ($activeMethods as $pm): ?>
+                    <option value="<?= (int) $pm['method_id'] ?>"><?= e((string) $pm['title']) ?> (<?= e((string) $pm['account_number']) ?>)</option>
+                  <?php endforeach; ?>
+                <?php else: ?>
+                  <option value="0">Bank / Wallet QR</option>
+                <?php endif; ?>
               </select>
             </div>
             <div class="col-md-6">
-              <label class="form-label small fw-semibold">Transaction Reference / ID</label>
-              <input type="text" name="transaction_ref" placeholder="e.g. TXN123456" class="form-control rounded-3">
+              <label class="form-label small fw-semibold">Transaction Reference / ID *</label>
+              <input type="text" name="transaction_ref" required maxlength="120" placeholder="e.g. TXN123456 or Bank Ref" class="form-control rounded-3">
             </div>
             <div class="col-12">
-              <label class="form-label small fw-semibold">Payment Screenshot (JPG / PNG / WebP, max 5MB)</label>
-              <input type="file" name="proof_image" accept="image/jpeg,image/png,image/webp" class="form-control rounded-3">
+              <label class="form-label small fw-semibold">Payment Screenshot * (JPG / PNG / WebP, max 5MB)</label>
+              <input type="file" name="proof_image" required accept="image/jpeg,image/png,image/webp" class="form-control rounded-3">
             </div>
           </div>
           <div class="d-flex flex-wrap gap-2 mt-4">
-            <button type="submit" class="btn btn-trunk"><i class="bi bi-upload me-1"></i>Submit Proof</button>
+            <button type="submit" class="btn btn-trunk"><i class="bi bi-upload me-1"></i>Submit Proof for Verification</button>
             <a href="<?= e(whatsapp_url($waMsg)) ?>" target="_blank" rel="noopener" class="btn btn-trunk-outline">
-              <i class="bi bi-whatsapp text-success me-1"></i>Send Screenshot on WhatsApp
+              <i class="bi bi-whatsapp text-success me-1"></i>Need Help on WhatsApp
             </a>
           </div>
         </form>
@@ -199,5 +260,21 @@ require __DIR__ . '/includes/header.php';
     <?php endif; ?>
   </div>
 </section>
+
+<script>
+document.querySelectorAll('.copy-acc-btn').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    const val = btn.getAttribute('data-copy') || '';
+    if (!val) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(val).then(function () {
+        const prev = btn.innerHTML;
+        btn.innerHTML = '<i class="bi bi-check2 me-1"></i>Copied';
+        setTimeout(function () { btn.innerHTML = prev; }, 1600);
+      });
+    }
+  });
+});
+</script>
 
 <?php require __DIR__ . '/includes/footer.php'; ?>

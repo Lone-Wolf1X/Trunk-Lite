@@ -8,3 +8,17 @@ assets/uploads/
 backups/*.sql
 backups/*.tar.gz
 logs/
+SSH Creditt.zip
+*.key
+*.pem
+*.jks
+*.keystore
+**/key.properties
+*.apk
+*.aab
+.vscode/
+.DS_Store
+**/.DS_Store
+nextgen_image_studio/.venv/
+nextgen_image_studio/.pytest_cache/
+**/__pycache__/

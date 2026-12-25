@@ -2,6 +2,7 @@ import 'package:go_router/go_router.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/auth/presentation/screens/forgot_password_screen.dart';
 import '../../features/auth/presentation/screens/login_screen.dart';
+import '../../features/auth/presentation/screens/onboarding_screen.dart';
 import '../../features/auth/presentation/screens/otp_screen.dart';
 import '../../features/auth/presentation/screens/register_screen.dart';
 import '../../features/auth/presentation/screens/set_password_screen.dart';
@@ -10,8 +11,10 @@ import '../../features/cart/presentation/screens/cart_screen.dart';
 import '../../features/checkout/presentation/screens/checkout_screen.dart';
 import '../../features/checkout/presentation/screens/order_success_screen.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
+import '../../features/notifications/presentation/screens/notifications_screen.dart';
 import '../../features/orders/presentation/screens/order_detail_screen.dart';
 import '../../features/orders/presentation/screens/orders_screen.dart';
+import '../../features/orders/presentation/screens/pay_order_screen.dart';
 import '../../features/products/presentation/screens/campaign_detail_screen.dart';
 import '../../features/products/presentation/screens/product_detail_screen.dart';
 import '../../features/products/presentation/screens/shop_screen.dart';
@@ -19,6 +22,7 @@ import '../../features/profile/presentation/screens/address_book_screen.dart';
 import '../../features/profile/presentation/screens/change_password_screen.dart';
 import '../../features/profile/presentation/screens/edit_profile_screen.dart';
 import '../../features/profile/presentation/screens/profile_screen.dart';
+import '../../features/settings/about_screen.dart';
 import '../../features/wishlist/presentation/screens/wishlist_screen.dart';
 import '../../shared/widgets/placeholder_screen.dart';
 
@@ -44,7 +48,12 @@ class AppRouter {
             loc == '/seller/login' ||
             loc == '/admin/login';
 
+        if (loc == '/onboarding') {
+          return authProvider.onboardingSeen ? '/' : null;
+        }
+
         if (loc == '/splash') {
+          if (!authProvider.onboardingSeen) return '/onboarding';
           if (status == AuthStatus.authenticated) {
             if (role == 'seller') return '/seller';
             if (role == 'admin') return '/admin';
@@ -90,6 +99,7 @@ class AppRouter {
       },
       routes: [
         GoRoute(path: '/splash', builder: (_, __) => const SplashScreen()),
+        GoRoute(path: '/onboarding', builder: (_, __) => const OnboardingScreen()),
         GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
         GoRoute(path: '/register', builder: (_, __) => const RegisterScreen()),
         GoRoute(
@@ -105,6 +115,7 @@ class AppRouter {
           builder: (_, state) => SetPasswordScreen(
             email: state.uri.queryParameters['email'] ?? '',
             otp: state.uri.queryParameters['otp'] ?? '',
+            verificationToken: state.uri.queryParameters['token'],
             purpose: state.uri.queryParameters['purpose'] ?? 'password_reset',
           ),
         ),
@@ -137,6 +148,7 @@ class AppRouter {
             orderId: int.tryParse(state.uri.queryParameters['orderId'] ?? '') ?? 0,
             orderNo: state.uri.queryParameters['orderNo'] ?? '',
             total: double.tryParse(state.uri.queryParameters['total'] ?? '') ?? 0.0,
+            paymentType: state.uri.queryParameters['paymentType'] ?? 'cod',
           ),
         ),
         GoRoute(path: '/orders', builder: (_, __) => const OrdersScreen()),
@@ -146,12 +158,21 @@ class AppRouter {
             orderId: int.tryParse(state.pathParameters['id'] ?? '') ?? 0,
           ),
         ),
+        GoRoute(
+          path: '/order/:id/pay',
+          builder: (_, state) => PayOrderScreen(
+            orderId: int.tryParse(state.pathParameters['id'] ?? '') ?? 0,
+            orderNo: state.uri.queryParameters['orderNo'],
+            totalNpr: double.tryParse(state.uri.queryParameters['total'] ?? ''),
+          ),
+        ),
         GoRoute(path: '/profile', builder: (_, __) => const ProfileScreen()),
         GoRoute(path: '/profile/edit', builder: (_, __) => const EditProfileScreen()),
         GoRoute(path: '/profile/change-password', builder: (_, __) => const ChangePasswordScreen()),
         GoRoute(path: '/addresses', builder: (_, __) => const AddressBookScreen()),
         GoRoute(path: '/wishlist', builder: (_, __) => const WishlistScreen()),
-        GoRoute(path: '/notifications', builder: (_, __) => const PlaceholderScreen(title: 'Notifications')),
+        GoRoute(path: '/notifications', builder: (_, __) => const NotificationsScreen()),
+        GoRoute(path: '/about', builder: (_, __) => const AboutScreen()),
 
         // Seller
         GoRoute(path: '/seller/login', builder: (_, __) => const PlaceholderScreen(title: 'Seller Login')),

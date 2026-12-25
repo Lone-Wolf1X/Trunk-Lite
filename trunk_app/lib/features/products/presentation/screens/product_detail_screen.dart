@@ -224,10 +224,64 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                       StarRating(rating: d.avgRating, reviewCount: d.reviewCount, size: 18),
                       const SizedBox(height: AppSizes.md),
                       PriceText(
-                        effectivePrice: p.effectivePrice,
-                        mrpPrice: comparePrice > p.effectivePrice ? comparePrice : null,
+                        effectivePrice: p.effectivePriceForQty(_qty),
+                        mrpPrice: comparePrice > p.effectivePriceForQty(_qty) ? comparePrice : null,
                         fontSize: AppSizes.fontXl,
                       ),
+                      if (p.pricingTiers.isNotEmpty) ...[
+                        const SizedBox(height: AppSizes.md),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(AppSizes.md),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withOpacity(0.06),
+                            borderRadius: BorderRadius.circular(AppSizes.radiusMd),
+                            border: Border.all(color: AppColors.primary.withOpacity(0.2)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Quantity Tier Pricing',
+                                style: TextStyle(fontWeight: FontWeight.w700, fontSize: AppSizes.fontSm),
+                              ),
+                              const SizedBox(height: AppSizes.xs),
+                              Wrap(
+                                spacing: AppSizes.sm,
+                                runSpacing: AppSizes.xs,
+                                children: p.pricingTiers.map((tier) {
+                                  final isActive = _qty >= tier.minQty &&
+                                      (tier.maxQty == null || _qty <= tier.maxQty!);
+                                  final qtyText = tier.maxQty != null
+                                      ? '${tier.minQty}-${tier.maxQty}'
+                                      : '${tier.minQty}+';
+                                  final label = tier.label != null && tier.label!.isNotEmpty
+                                      ? '${tier.label} ($qtyText)'
+                                      : 'Buy $qtyText';
+                                  return Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: isActive ? AppColors.primary : Colors.white,
+                                      borderRadius: BorderRadius.circular(AppSizes.radiusSm),
+                                      border: Border.all(
+                                        color: isActive ? AppColors.primary : AppColors.border,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      '$label: ${Formatters.formatPrice(tier.priceNpr)}/ea',
+                                      style: TextStyle(
+                                        fontSize: AppSizes.fontXs,
+                                        fontWeight: FontWeight.w600,
+                                        color: isActive ? Colors.white : AppColors.textPrimary,
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       if (p.deal != null && p.deal!.campaignName != null) ...[
                         const SizedBox(height: AppSizes.sm),
                         Container(

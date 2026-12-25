@@ -1,5 +1,9 @@
 <?php
 declare(strict_types=1);
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit('CLI only.');
+}
 require_once dirname(__DIR__, 2) . '/config/helpers.php';
 
 $pdo = db();
@@ -28,9 +32,11 @@ $insImg = $pdo->prepare(
 
 $ext = function_exists('imagewebp') ? 'webp' : 'jpg';
 
+$cntP = $pdo->prepare('SELECT COUNT(*) FROM products WHERE category_id = ?');
 foreach ($categories as $cat) {
     $cid = (int) $cat['category_id'];
-    $existing = (int) $pdo->query("SELECT COUNT(*) FROM products WHERE category_id = {$cid}")->fetchColumn();
+    $cntP->execute([$cid]);
+    $existing = (int) $cntP->fetchColumn();
     $needed = max(0, 10 - $existing);
 
     for ($i = 1; $i <= $needed; $i++) {

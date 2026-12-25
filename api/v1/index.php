@@ -1,6 +1,22 @@
 <?php
 declare(strict_types=1);
 
+if (!function_exists('str_starts_with')) {
+    function str_starts_with(string $haystack, string $needle): bool {
+        return $needle === '' || strpos($haystack, $needle) === 0;
+    }
+}
+if (!function_exists('str_contains')) {
+    function str_contains(string $haystack, string $needle): bool {
+        return $needle === '' || strpos($haystack, $needle) !== false;
+    }
+}
+if (!function_exists('str_ends_with')) {
+    function str_ends_with(string $haystack, string $needle): bool {
+        return $needle === '' || substr($haystack, -strlen($needle)) === $needle;
+    }
+}
+
 require_once __DIR__ . '/config/cors.php';
 require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/helpers/response.php';
@@ -9,6 +25,7 @@ require_once __DIR__ . '/helpers/auth.php';
 require_once __DIR__ . '/helpers/validation.php';
 require_once __DIR__ . '/helpers/formatters.php';
 require_once __DIR__ . '/helpers/order_helpers.php';
+require_once __DIR__ . '/helpers/fcm_helper.php';
 require_once __DIR__ . '/middleware/rate_limit.php';
 require_once __DIR__ . '/middleware/auth_middleware.php';
 
@@ -101,9 +118,11 @@ $routes = [
     'POST /admin/auth/logout'   => [__DIR__ . '/controllers/AdminAuthController.php', 'AdminAuthController', 'logout'],
 
     // Public catalog
+    'GET /app/version'          => [__DIR__ . '/controllers/AppController.php', 'AppController', 'version'],
     'GET /products'             => [__DIR__ . '/controllers/ProductController.php', 'ProductController', 'index'],
     'GET /categories'           => [__DIR__ . '/controllers/CategoryController.php', 'CategoryController', 'index'],
     'GET /campaigns'            => [__DIR__ . '/controllers/CampaignController.php', 'CampaignController', 'index'],
+    'GET /payment-methods'      => [__DIR__ . '/controllers/OrderController.php', 'OrderController', 'paymentMethods'],
 
     // Cart, Orders, Customer, Wishlist
     'GET /cart'                 => [__DIR__ . '/controllers/CartController.php', 'CartController', 'index'],
@@ -113,6 +132,7 @@ $routes = [
     'POST /orders'              => [__DIR__ . '/controllers/OrderController.php', 'OrderController', 'create'],
     'GET /orders'               => [__DIR__ . '/controllers/OrderController.php', 'OrderController', 'index'],
     'GET /orders/track'         => [__DIR__ . '/controllers/OrderController.php', 'OrderController', 'track'],
+    'POST /tracking/sync'       => [__DIR__ . '/controllers/TrackingController.php', 'TrackingController', 'sync'],
     'GET /customer/profile'          => [__DIR__ . '/controllers/CustomerController.php', 'CustomerController', 'profile'],
     'PUT /customer/profile'          => [__DIR__ . '/controllers/CustomerController.php', 'CustomerController', 'updateProfile'],
     'POST /customer/change-password' => [__DIR__ . '/controllers/CustomerController.php', 'CustomerController', 'changePassword'],
@@ -121,18 +141,30 @@ $routes = [
     'GET /wishlist'             => [__DIR__ . '/controllers/WishlistController.php', 'WishlistController', 'index'],
     'POST /wishlist/add'        => [__DIR__ . '/controllers/WishlistController.php', 'WishlistController', 'add'],
 
+    // Notifications
+    'POST /notifications/device'   => [__DIR__ . '/controllers/NotificationController.php', 'NotificationController', 'registerDevice'],
+    'GET /notifications'           => [__DIR__ . '/controllers/NotificationController.php', 'NotificationController', 'listNotifications'],
+    'POST /notifications/read-all' => [__DIR__ . '/controllers/NotificationController.php', 'NotificationController', 'markAllRead'],
+
     // Seller
-    'GET /seller/dashboard'          => [__DIR__ . '/controllers/SellerController.php', 'SellerController', 'dashboard'],
-    'GET /seller/products'           => [__DIR__ . '/controllers/SellerController.php', 'SellerController', 'products'],
-    'POST /seller/products'          => [__DIR__ . '/controllers/SellerController.php', 'SellerController', 'createProduct'],
-    'GET /seller/inventory'          => [__DIR__ . '/controllers/SellerController.php', 'SellerController', 'inventory'],
-    'POST /seller/inventory/restock' => [__DIR__ . '/controllers/SellerController.php', 'SellerController', 'restock'],
+    'GET /seller/dashboard'             => [__DIR__ . '/controllers/SellerController.php', 'SellerController', 'dashboard'],
+    'GET /seller/categories'            => [__DIR__ . '/controllers/SellerController.php', 'SellerController', 'categories'],
+    'GET /seller/products'              => [__DIR__ . '/controllers/SellerController.php', 'SellerController', 'products'],
+    'POST /seller/products'             => [__DIR__ . '/controllers/SellerController.php', 'SellerController', 'createProduct'],
+    'GET /seller/products/csv-template' => [__DIR__ . '/controllers/SellerController.php', 'SellerController', 'csvTemplate'],
+    'POST /seller/products/bulk-csv'    => [__DIR__ . '/controllers/SellerController.php', 'SellerController', 'bulkCsv'],
+    'GET /seller/inventory'          => [__DIR__ . '/controllers/InventoryController.php', 'InventoryController', 'index'],
+    'GET /seller/inventory/summary'  => [__DIR__ . '/controllers/InventoryController.php', 'InventoryController', 'summary'],
+    'POST /seller/inventory/restock' => [__DIR__ . '/controllers/InventoryController.php', 'InventoryController', 'restock'],
+    'POST /seller/inventory/adjust'  => [__DIR__ . '/controllers/InventoryController.php', 'InventoryController', 'adjust'],
+    'GET /seller/inventory/alerts'   => [__DIR__ . '/controllers/InventoryController.php', 'InventoryController', 'alerts'],
     'GET /seller/orders'             => [__DIR__ . '/controllers/SellerController.php', 'SellerController', 'orders'],
     'GET /seller/earnings'           => [__DIR__ . '/controllers/SellerController.php', 'SellerController', 'earnings'],
     'GET /seller/settlements'        => [__DIR__ . '/controllers/SellerController.php', 'SellerController', 'settlements'],
     'GET /seller/reviews'            => [__DIR__ . '/controllers/SellerController.php', 'SellerController', 'reviews'],
     'GET /seller/profile'            => [__DIR__ . '/controllers/SellerController.php', 'SellerController', 'profile'],
     'PUT /seller/profile'            => [__DIR__ . '/controllers/SellerController.php', 'SellerController', 'updateProfile'],
+    'GET /seller/pricing-rules'      => [__DIR__ . '/controllers/PricingController.php', 'PricingController', 'sellerRules'],
     'GET /seller/notifications'      => [__DIR__ . '/controllers/SellerController.php', 'SellerController', 'notifications'],
 
     // Admin
@@ -148,6 +180,9 @@ $routes = [
     'GET /admin/customers'           => [__DIR__ . '/controllers/AdminController.php', 'AdminController', 'customers'],
     'GET /admin/categories'          => [__DIR__ . '/controllers/AdminController.php', 'AdminController', 'categories'],
     'POST /admin/categories'         => [__DIR__ . '/controllers/AdminController.php', 'AdminController', 'createCategory'],
+    'GET /admin/pricing-rules'       => [__DIR__ . '/controllers/PricingController.php', 'PricingController', 'adminRules'],
+    'POST /admin/pricing-rules'      => [__DIR__ . '/controllers/PricingController.php', 'PricingController', 'adminCreateRule'],
+    'GET /admin/pricing-overview'    => [__DIR__ . '/controllers/PricingController.php', 'PricingController', 'adminOverview'],
     'GET /admin/notifications'       => [__DIR__ . '/controllers/AdminController.php', 'AdminController', 'notifications'],
 ];
 
@@ -180,6 +215,9 @@ if (preg_match('#^/products/(\d+)/reviews$#', $route, $m)) {
 if ($method === 'GET' && preg_match('#^/products/([^/]+)$#', $route, $m)) {
     $dispatch(__DIR__ . '/controllers/ProductController.php', 'ProductController', 'show', [urldecode($m[1])]);
 }
+if ($method === 'GET' && preg_match('#^/categories/([^/]+)/children$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/CategoryController.php', 'CategoryController', 'children', [urldecode($m[1])]);
+}
 if ($method === 'GET' && preg_match('#^/categories/([^/]+)$#', $route, $m)) {
     $dispatch(__DIR__ . '/controllers/CategoryController.php', 'CategoryController', 'show', [urldecode($m[1])]);
 }
@@ -189,11 +227,17 @@ if ($method === 'GET' && preg_match('#^/campaigns/([^/]+)$#', $route, $m)) {
 if ($method === 'DELETE' && preg_match('#^/cart/remove/(\d+)$#', $route, $m)) {
     $dispatch(__DIR__ . '/controllers/CartController.php', 'CartController', 'remove', [(int)$m[1]]);
 }
+if ($method === 'POST' && preg_match('#^/orders/(\d+)/proof$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/OrderController.php', 'OrderController', 'uploadProof', [(int)$m[1]]);
+}
 if ($method === 'POST' && preg_match('#^/orders/(\d+)/cancel$#', $route, $m)) {
     $dispatch(__DIR__ . '/controllers/OrderController.php', 'OrderController', 'cancel', [(int)$m[1]]);
 }
 if ($method === 'GET' && preg_match('#^/orders/(\d+)$#', $route, $m)) {
     $dispatch(__DIR__ . '/controllers/OrderController.php', 'OrderController', 'show', [(int)$m[1]]);
+}
+if ($method === 'GET' && preg_match('#^/tracking/(\d+)$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/TrackingController.php', 'TrackingController', 'show', [(int)$m[1]]);
 }
 if (preg_match('#^/customer/addresses/(\d+)$#', $route, $m)) {
     if ($method === 'PUT') {
@@ -208,7 +252,34 @@ if ($method === 'DELETE' && preg_match('#^/wishlist/remove/(\d+)$#', $route, $m)
     $dispatch(__DIR__ . '/controllers/WishlistController.php', 'WishlistController', 'remove', [(int)$m[1]]);
 }
 
+if ($method === 'POST' && preg_match('#^/notifications/(\d+)/read$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/NotificationController.php', 'NotificationController', 'markRead', [(int)$m[1]]);
+}
+
+// Seller inventory dynamic routes
+if ($method === 'GET' && preg_match('#^/seller/inventory/history/(\d+)$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/InventoryController.php', 'InventoryController', 'history', [(int)$m[1]]);
+}
+if ($method === 'POST' && preg_match('#^/seller/inventory/alerts/(\d+)/resolve$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/InventoryController.php', 'InventoryController', 'resolveAlert', [(int)$m[1]]);
+}
+if ($method === 'PUT' && preg_match('#^/seller/inventory/threshold/(\d+)$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/InventoryController.php', 'InventoryController', 'updateThreshold', [(int)$m[1]]);
+}
+
 // Seller dynamic routes
+if ($method === 'POST' && preg_match('#^/seller/products/(\d+)/submit$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/SellerController.php', 'SellerController', 'submitProduct', [(int)$m[1]]);
+}
+if (($method === 'PUT' || $method === 'POST') && preg_match('#^/seller/products/(\d+)/tiers$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/SellerController.php', 'SellerController', 'updateTiers', [(int)$m[1]]);
+}
+if ($method === 'GET' && preg_match('#^/seller/products/(\d+)/price-history$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/SellerController.php', 'SellerController', 'priceHistory', [(int)$m[1]]);
+}
+if (($method === 'PUT' || $method === 'POST') && preg_match('#^/seller/products/(\d+)/price$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/SellerController.php', 'SellerController', 'updatePrice', [(int)$m[1]]);
+}
 if (preg_match('#^/seller/products/(\d+)$#', $route, $m)) {
     if ($method === 'GET') {
         $dispatch(__DIR__ . '/controllers/SellerController.php', 'SellerController', 'showProduct', [(int)$m[1]]);
@@ -221,8 +292,14 @@ if (preg_match('#^/seller/products/(\d+)$#', $route, $m)) {
     }
     json_error('Method not allowed.', 405);
 }
+if ($method === 'GET' && preg_match('#^/seller/orders/(\d+)$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/SellerController.php', 'SellerController', 'showOrder', [(int)$m[1]]);
+}
 if ($method === 'PUT' && preg_match('#^/seller/orders/(\d+)/status$#', $route, $m)) {
     $dispatch(__DIR__ . '/controllers/SellerController.php', 'SellerController', 'updateOrderStatus', [(int)$m[1]]);
+}
+if ($method === 'POST' && preg_match('#^/seller/orders/(\d+)/tracking$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/SellerController.php', 'SellerController', 'addTrackingEvent', [(int)$m[1]]);
 }
 if ($method === 'GET' && preg_match('#^/seller/settlements/(\d+)$#', $route, $m)) {
     $dispatch(__DIR__ . '/controllers/SellerController.php', 'SellerController', 'showSettlement', [(int)$m[1]]);
@@ -232,6 +309,18 @@ if ($method === 'POST' && preg_match('#^/seller/settlements/(\d+)/confirm$#', $r
 }
 if ($method === 'POST' && preg_match('#^/seller/settlements/(\d+)/dispute$#', $route, $m)) {
     $dispatch(__DIR__ . '/controllers/SellerController.php', 'SellerController', 'disputeSettlement', [(int)$m[1]]);
+}
+if ($method === 'PUT' && preg_match('#^/seller/products/(\d+)/pricing-type$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/PricingController.php', 'PricingController', 'updatePricingType', [(int)$m[1]]);
+}
+if (preg_match('#^/admin/pricing-rules/(\d+)$#', $route, $m)) {
+    if ($method === 'PUT') {
+        $dispatch(__DIR__ . '/controllers/PricingController.php', 'PricingController', 'adminUpdateRule', [(int)$m[1]]);
+    }
+    if ($method === 'DELETE') {
+        $dispatch(__DIR__ . '/controllers/PricingController.php', 'PricingController', 'adminDeleteRule', [(int)$m[1]]);
+    }
+    json_error('Method not allowed.', 405);
 }
 if ($method === 'POST' && preg_match('#^/seller/reviews/(\d+)/flag$#', $route, $m)) {
     $dispatch(__DIR__ . '/controllers/SellerController.php', 'SellerController', 'flagReview', [(int)$m[1]]);
@@ -291,6 +380,18 @@ if ($method === 'PUT' && preg_match('#^/admin/categories/(\d+)$#', $route, $m)) 
 }
 if ($method === 'POST' && preg_match('#^/admin/notifications/(\d+)/read$#', $route, $m)) {
     $dispatch(__DIR__ . '/controllers/AdminController.php', 'AdminController', 'markNotificationRead', [(int)$m[1]]);
+}
+if ($method === 'GET' && preg_match('#^/admin/orders/(\d+)$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/AdminController.php', 'AdminController', 'showOrder', [(int)$m[1]]);
+}
+if ($method === 'PUT' && preg_match('#^/admin/orders/(\d+)/status$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/AdminController.php', 'AdminController', 'updateOrderStatus', [(int)$m[1]]);
+}
+if ($method === 'POST' && preg_match('#^/admin/orders/(\d+)/confirm-payment$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/AdminController.php', 'AdminController', 'confirmPayment', [(int)$m[1]]);
+}
+if ($method === 'POST' && preg_match('#^/admin/orders/(\d+)/cancel$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/AdminController.php', 'AdminController', 'cancelOrder', [(int)$m[1]]);
 }
 
 json_error('Route not found: ' . $method . ' ' . $route, 404);

@@ -11,7 +11,7 @@ function get_active_season_campaigns(): array
         );
         $stmt->execute();
         return $stmt->fetchAll();
-    } catch (Throwable) {
+    } catch (Throwable $e) {
         return [];
     }
 }
@@ -42,7 +42,7 @@ function get_product_campaign_deal(int $productId): ?array
         );
         $stmt->execute([$productId]);
         return $stmt->fetch() ?: null;
-    } catch (Throwable) {
+    } catch (Throwable $e) {
         return null;
     }
 }

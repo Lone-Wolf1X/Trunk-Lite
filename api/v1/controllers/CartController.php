@@ -72,8 +72,10 @@ class CartController
             ];
         }
 
+        require_once __DIR__ . '/../../../includes/delivery_helpers.php';
         $subtotal = round($subtotal, 2);
-        $shipping = $subtotal === 0.0 ? 0.0 : ($subtotal >= 2000.0 ? 0.0 : 100.0);
+        $threshold = global_free_delivery_threshold();
+        $shipping = $subtotal === 0.0 ? 0.0 : ($subtotal >= $threshold ? 0.0 : default_delivery_fee());
         $total = round($subtotal + $shipping, 2);
 
         return [

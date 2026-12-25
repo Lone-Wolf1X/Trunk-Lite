@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'core/notifications/push_service.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'features/seller/presentation/providers/seller_provider.dart';
@@ -29,6 +30,7 @@ class _TrunkSellerAppState extends State<TrunkSellerApp> {
   Widget build(BuildContext context) {
     final sellerProvider = context.read<SellerProvider>();
     _router ??= AppRouter.createRouter(sellerProvider);
+    PushService.instance.onNavigate = (link) => _router?.push(link);
 
     return MaterialApp.router(
       title: 'Trunk Seller',

@@ -180,9 +180,10 @@ require __DIR__ . '/../includes/header.php';
             <a href="../api/download-error-report.php" class="btn btn-outline-danger btn-sm"><i class="bi bi-download me-1"></i>Download Error Report</a>
           <?php endif; ?>
           <?php if ((int) $preview['summary']['valid'] > 0): ?>
-            <form method="post" action="../api/bulk-import.php" class="m-0">
+            <form method="post" action="../api/bulk-import.php" class="d-flex flex-wrap gap-2 m-0">
               <?= csrf_field() ?>
-              <button type="submit" class="btn btn-trunk btn-sm">Confirm Import (<?= (int) $preview['summary']['valid'] ?> Valid)</button>
+              <button type="submit" name="submit_mode" value="draft" class="btn btn-outline-secondary btn-sm"><i class="bi bi-file-earmark me-1"></i>Import as Drafts (<?= (int) $preview['summary']['valid'] ?>)</button>
+              <button type="submit" name="submit_mode" value="pending" class="btn btn-trunk btn-sm"><i class="bi bi-send-check me-1"></i>Import &amp; Submit for Review (<?= (int) $preview['summary']['valid'] ?>)</button>
             </form>
           <?php endif; ?>
         </div>
@@ -197,7 +198,8 @@ require __DIR__ . '/../includes/header.php';
         <div class="bg-white border rounded-4 p-4 shadow-sm">
           <h2 class="h4 fw-bold text-success mb-2"><i class="bi bi-check-circle-fill me-2"></i>Import Complete!</h2>
           <p class="small text-muted mb-3">
-            <strong><?= (int) $result['imported'] ?></strong> product(s) imported (pending Admin approval) &middot;
+            <strong><?= (int) $result['imported'] ?></strong> product(s) imported as
+            <strong><?= ($result['target_status'] ?? 'pending') === 'draft' ? 'Draft (submit anytime from My Products)' : 'Pending Admin Review' ?></strong> &middot;
             <strong><?= (int) $result['skipped'] ?></strong> skipped.
           </p>
           <?php if (!empty($result['items'])): ?>

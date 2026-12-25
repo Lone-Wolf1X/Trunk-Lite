@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_exception.dart';
+import '../../../../core/notifications/push_service.dart';
+import '../../../../core/storage/local_storage.dart';
 import '../../../../core/storage/secure_storage.dart';
 import '../../data/auth_models.dart';
 import '../../data/auth_repository.dart';
@@ -15,14 +17,22 @@ class AuthProvider extends ChangeNotifier {
   String? _role;
   int? _userId;
   String? _error;
+  String? _lastOtpVerificationToken;
+  int _otpExpiresIn = 600;
+  int _otpResendIn = 60;
   bool _isLoading = false;
+  bool _onboardingSeen = true;
 
   AuthStatus get status => _status;
   Customer? get customer => _customer;
   String? get role => _role;
   int? get userId => _userId;
   String? get error => _error;
+  String? get lastOtpVerificationToken => _lastOtpVerificationToken;
+  int get otpExpiresIn => _otpExpiresIn;
+  int get otpResendIn => _otpResendIn;
   bool get isLoading => _isLoading;
+  bool get onboardingSeen => _onboardingSeen;
   bool get isAuthenticated => _status == AuthStatus.authenticated;
 
   AuthProvider({AuthRepository? repository}) : _repo = repository ?? AuthRepository() {
@@ -35,7 +45,22 @@ class AuthProvider extends ChangeNotifier {
     };
   }
 
+  Future<void> markOnboardingSeen() async {
+    _onboardingSeen = true;
+    notifyListeners();
+    try {
+      await LocalStorage.saveBool('onboarding_seen', true);
+    } catch (_) {}
+  }
+
   Future<void> checkAuth() async {
+    try {
+      final seen = await LocalStorage.getBool('onboarding_seen');
+      _onboardingSeen = seen ?? false;
+    } catch (_) {
+      _onboardingSeen = true;
+    }
+
     final token = await SecureStorage.getToken();
     final role = await SecureStorage.getRole();
     final uid = await SecureStorage.getUserId();
@@ -137,7 +162,9 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      await _repo.sendOtp(email, purpose);
+      final data = await _repo.sendOtp(email, purpose);
+      _otpExpiresIn = (data['expires_in'] as num?)?.toInt() ?? 600;
+      _otpResendIn = (data['resend_in'] as num?)?.toInt() ?? 60;
       _isLoading = false;
       notifyListeners();
       return true;
@@ -157,16 +184,18 @@ class AuthProvider extends ChangeNotifier {
   Future<bool> verifyOtp(String email, String otp, String purpose) async {
     _isLoading = true;
     _error = null;
+    _lastOtpVerificationToken = null;
     notifyListeners();
 
     try {
-      final verified = await _repo.verifyOtp(email, otp, purpose);
+      final result = await _repo.verifyOtp(email, otp, purpose);
+      _lastOtpVerificationToken = result.verificationToken;
       _isLoading = false;
-      if (!verified) {
+      if (!result.verified) {
         _error = 'Invalid or expired OTP.';
       }
       notifyListeners();
-      return verified;
+      return result.verified;
     } on ApiException catch (e) {
       _error = e.message;
       _isLoading = false;
@@ -183,6 +212,7 @@ class AuthProvider extends ChangeNotifier {
   Future<bool> setPassword({
     required String email,
     required String otp,
+    String? verificationToken,
     required String password,
     String purpose = 'password_reset',
   }) async {
@@ -194,6 +224,7 @@ class AuthProvider extends ChangeNotifier {
       final res = await _repo.setPassword(
         email: email,
         otp: otp,
+        verificationToken: verificationToken,
         password: password,
         purpose: purpose,
       );
@@ -244,6 +275,7 @@ class AuthProvider extends ChangeNotifier {
     _isLoading = false;
     _error = null;
     notifyListeners();
+    await PushService.instance.registerTokenIfLoggedIn();
   }
 
   Future<void> logout() async {

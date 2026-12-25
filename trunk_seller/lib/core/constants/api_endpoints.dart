@@ -4,20 +4,24 @@ import 'package:flutter/foundation.dart';
 class ApiEndpoints {
   ApiEndpoints._();
 
+  static const bool _useLocal = bool.fromEnvironment('USE_LOCAL_API', defaultValue: false);
+
   static String get baseUrl {
-    if (kIsWeb) {
+    if (_useLocal) {
+      if (kIsWeb) return 'http://127.0.0.1:18900/api/v1';
+      if (Platform.isAndroid) return 'http://10.0.2.2:18900/api/v1';
       return 'http://127.0.0.1:18900/api/v1';
     }
-    if (Platform.isAndroid) {
-      return 'http://10.0.2.2:18900/api/v1';
-    }
-    return 'http://127.0.0.1:18900/api/v1';
+    return 'https://nextgeninnovations.com.np/trunk/api/v1';
   }
 
   static String get assetBaseUrl {
-    if (kIsWeb) return 'http://127.0.0.1:18900';
-    if (Platform.isAndroid) return 'http://10.0.2.2:18900';
-    return 'http://127.0.0.1:18900';
+    if (_useLocal) {
+      if (kIsWeb) return 'http://127.0.0.1:18900';
+      if (Platform.isAndroid) return 'http://10.0.2.2:18900';
+      return 'http://127.0.0.1:18900';
+    }
+    return 'https://nextgeninnovations.com.np/trunk';
   }
 
   // Health
@@ -81,12 +85,25 @@ class ApiEndpoints {
 
   // Seller
   static const String sellerDashboard = '/seller/dashboard';
+  static const String sellerCategories = '/seller/categories';
   static const String sellerProducts = '/seller/products';
   static String sellerProduct(int id) => '/seller/products/$id';
+  static String sellerProductSubmit(int id) => '/seller/products/$id/submit';
+  static const String sellerCsvTemplate = '/seller/products/csv-template';
+  static const String sellerBulkCsv = '/seller/products/bulk-csv';
   static const String sellerInventory = '/seller/inventory';
   static const String sellerRestock = '/seller/inventory/restock';
+  static const String sellerInventoryAdjust = '/seller/inventory/adjust';
+  static String sellerInventoryHistory(int productId) => '/seller/inventory/history/$productId';
+  static const String sellerInventoryAlerts = '/seller/inventory/alerts';
+  static String sellerInventoryAlertResolve(int id) => '/seller/inventory/alerts/$id/resolve';
+  static String sellerInventoryThreshold(int productId) => '/seller/inventory/threshold/$productId';
+  static String sellerProductTiers(int id) => '/seller/products/$id/tiers';
+  static String sellerProductPriceHistory(int id) => '/seller/products/$id/price-history';
+  static String sellerProductPrice(int id) => '/seller/products/$id/price';
   static const String sellerOrders = '/seller/orders';
   static String sellerOrderStatus(int id) => '/seller/orders/$id/status';
+  static String sellerOrderTracking(int id) => '/seller/orders/$id/tracking';
   static const String sellerEarnings = '/seller/earnings';
   static const String sellerSettlements = '/seller/settlements';
   static String sellerSettlement(int id) => '/seller/settlements/$id';
@@ -97,6 +114,7 @@ class ApiEndpoints {
   static const String sellerProfile = '/seller/profile';
   static const String sellerNotifications = '/seller/notifications';
   static String sellerNotificationRead(int id) => '/seller/notifications/$id/read';
+  static const String notificationsDevice = '/notifications/device';
 
   // Admin
   static const String adminDashboard = '/admin/dashboard';

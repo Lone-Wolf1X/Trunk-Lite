@@ -11,7 +11,7 @@ require __DIR__ . '/../includes/header.php';
         <button onclick="window.print()" class="btn btn-trunk-outline btn-sm d-print-none"><i class="bi bi-printer me-1"></i>Print</button>
       </div>
       <h1 class="h2 fw-bold mb-1">TRUNK Seller Agreement</h1>
-      <p class="small text-muted mb-4">Last updated: <?= date('F d, Y') ?></p>
+      <p class="small text-muted mb-4">Last updated: <?= date('F d, Y') ?> · Made in Nepal 🇳🇵 · Developed &amp; Managed by <a href="https://nextgeninnovations.com.np/" target="_blank" rel="noopener">NextGen Innovations</a></p>
       <div class="text-secondary small" style="line-height:1.75;">
         <h2 class="h6 fw-bold text-dark">1. Eligibility &amp; Nepal Law KYC</h2>
         <p>Sellers must be Nepali citizens or legally registered businesses in Nepal and submit valid PAN, Citizenship (or Company Registration &amp; VAT where turnover exceeds NPR 50 Lakh/year), address proof, and verified bank account details under the Inland Revenue Act, 2074.</p>
@@ -19,8 +19,8 @@ require __DIR__ . '/../includes/header.php';
         <p>Sellers may only list products within admin-assigned categories and retail/wholesale limits. All new products undergo admin approval before appearing on the storefront.</p>
         <h2 class="h6 fw-bold text-dark">3. Commissions &amp; Manual Settlements</h2>
         <p>Category-wise platform commissions (8%–12%) apply on delivered orders. TRUNK settles net earnings manually via verified Bank Transfer, Cheque, ConnectIPS, eSewa, or Khalti with uploaded proof. Sellers can confirm receipt or raise a dispute in the Seller Portal.</p>
-        <h2 class="h6 fw-bold text-dark">4. Prohibited Items &amp; Termination</h2>
-        <p>Counterfeit goods, illegal items, weapons, and expired cosmetics are strictly prohibited and result in immediate account suspension and legal reporting.</p>
+        <h2 class="h6 fw-bold text-dark">4. Prohibited Items, Termination &amp; Governing Law</h2>
+        <p>Counterfeit goods, illegal items, weapons, and expired cosmetics are strictly prohibited and result in immediate account suspension and legal reporting. This agreement is governed by the laws of Nepal.</p>
       </div>
     </div>
   </div>

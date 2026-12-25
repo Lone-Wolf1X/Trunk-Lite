@@ -42,13 +42,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo->beginTransaction();
                     $hash = password_hash($pass, PASSWORD_DEFAULT);
 
+                    $ageConf = !empty($pending['age_confirmed']) ? 1 : 0;
+                    $mktOpt = !empty($pending['marketing_opt_in']) ? 1 : 0;
                     if ($guestCid !== null) {
-                        $pdo->prepare('UPDATE customers SET full_name = ?, email = ?, phone = ?, password_hash = ?, email_verified_at = NOW(), is_active = 1 WHERE customer_id = ?')
-                            ->execute([$name, $email, $phone, $hash, $guestCid]);
+                        $pdo->prepare('UPDATE customers SET full_name = ?, email = ?, phone = ?, password_hash = ?, email_verified_at = NOW(), consent_terms_at = NOW(), consent_age_confirmed = ?, marketing_opt_in = ?, is_active = 1 WHERE customer_id = ?')
+                            ->execute([$name, $email, $phone, $hash, $ageConf, $mktOpt, $guestCid]);
                         $customerId = $guestCid;
                     } else {
-                        $pdo->prepare('INSERT INTO customers (full_name, email, phone, password_hash, email_verified_at, is_active) VALUES (?, ?, ?, ?, NOW(), 1)')
-                            ->execute([$name, $email, $phone, $hash]);
+                        $pdo->prepare('INSERT INTO customers (full_name, email, phone, password_hash, email_verified_at, consent_terms_at, consent_age_confirmed, marketing_opt_in, is_active) VALUES (?, ?, ?, ?, NOW(), NOW(), ?, ?, 1)')
+                            ->execute([$name, $email, $phone, $hash, $ageConf, $mktOpt]);
                         $customerId = (int) $pdo->lastInsertId();
                     }
 

@@ -76,7 +76,7 @@ if ($cart) {
         if ($p['payment_mode'] === 'pay_first') {
             $requiresPayFirst = true;
         }
-        $lines[] = ['product' => $p, 'qty' => $q, 'line_total' => $lineTotal];
+        $lines[] = ['product' => $p, 'qty' => $q, 'unit_price' => $unitPrice, 'line_total' => $lineTotal];
     }
 }
 
@@ -118,7 +118,7 @@ require __DIR__ . '/includes/header.php';
                 </a>
                 <div class="flex-grow-1 min-w-0">
                   <a href="product.php?slug=<?= urlencode((string) $p['slug']) ?>" class="fw-bold text-dark text-decoration-none d-block text-truncate"><?= e($p['name']) ?></a>
-                  <div class="small text-muted mb-1"><?= money($p['price_npr']) ?> &middot; <?= payment_badge_html((string) $p['payment_mode']) ?></div>
+                  <div class="small text-muted mb-1"><?= money($line['unit_price']) ?> &middot; <?= payment_badge_html((string) $p['payment_mode']) ?></div>
                   <div class="d-flex align-items-center gap-2 mt-2">
                     <form method="post" action="cart.php" class="d-inline-flex align-items-center gap-1">
                       <?= csrf_field() ?>

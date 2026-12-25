@@ -49,6 +49,35 @@ class CampaignDeal {
   }
 }
 
+class PricingTier {
+  final int id;
+  final int minQty;
+  final int? maxQty;
+  final double priceNpr;
+  final double? discountPct;
+  final String? label;
+
+  const PricingTier({
+    this.id = 0,
+    required this.minQty,
+    this.maxQty,
+    required this.priceNpr,
+    this.discountPct,
+    this.label,
+  });
+
+  factory PricingTier.fromJson(Map<String, dynamic> json) {
+    return PricingTier(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      minQty: (json['min_qty'] as num?)?.toInt() ?? 1,
+      maxQty: (json['max_qty'] as num?)?.toInt(),
+      priceNpr: (json['price_npr'] as num?)?.toDouble() ?? 0.0,
+      discountPct: (json['discount_pct'] as num?)?.toDouble(),
+      label: json['label'] as String?,
+    );
+  }
+}
+
 class Product {
   final int productId;
   final String name;
@@ -77,6 +106,8 @@ class Product {
   final String? gender;
   final String? paymentMode;
   final String? vendorName;
+  final String pricingType;
+  final List<PricingTier> pricingTiers;
 
   const Product({
     required this.productId,
@@ -106,7 +137,22 @@ class Product {
     this.gender,
     this.paymentMode,
     this.vendorName,
+    this.pricingType = 'fixed',
+    this.pricingTiers = const [],
   });
+
+  double effectivePriceForQty(int qty) {
+    if (deal?.dealPrice != null) return effectivePrice;
+    double best = effectivePrice;
+    for (final t in pricingTiers) {
+      if (qty >= t.minQty && (t.maxQty == null || qty <= t.maxQty!)) {
+        if (t.priceNpr > 0 && t.priceNpr < best) {
+          best = t.priceNpr;
+        }
+      }
+    }
+    return best;
+  }
 
   factory Product.fromJson(Map<String, dynamic> json) {
     final cat = json['category'] is Map<String, dynamic>
@@ -156,6 +202,11 @@ class Product {
       gender: json['gender'] as String?,
       paymentMode: json['payment_mode'] as String?,
       vendorName: json['vendor_name'] as String?,
+      pricingType: (json['pricing_type'] ?? 'fixed') as String,
+      pricingTiers: ((json['pricing_tiers'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(PricingTier.fromJson)
+          .toList(),
     );
   }
 }

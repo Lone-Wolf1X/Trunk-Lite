@@ -225,7 +225,11 @@ class SellerProduct {
   final String? description;
   final String gender;
   final String paymentMode;
+  final String taxType;
+  final double vatRate;
   final DateTime? createdAt;
+  final String pricingType;
+  final List<SellerPricingTier> pricingTiers;
 
   const SellerProduct({
     required this.productId,
@@ -249,7 +253,11 @@ class SellerProduct {
     this.description,
     this.gender = 'unisex',
     this.paymentMode = 'both',
+    this.taxType = 'non_vat',
+    this.vatRate = 0,
     this.createdAt,
+    this.pricingType = 'fixed',
+    this.pricingTiers = const [],
   });
 
   factory SellerProduct.fromJson(Map<String, dynamic> json) {
@@ -275,7 +283,14 @@ class SellerProduct {
       description: json['description'] as String?,
       gender: (json['gender'] ?? 'unisex') as String,
       paymentMode: (json['payment_mode'] ?? 'both') as String,
+      taxType: (json['tax_type'] ?? 'non_vat') as String,
+      vatRate: (json['vat_rate'] as num?)?.toDouble() ?? 0,
       createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'].toString()) : null,
+      pricingType: (json['pricing_type'] ?? 'fixed') as String,
+      pricingTiers: ((json['pricing_tiers'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(SellerPricingTier.fromJson)
+          .toList(),
     );
   }
 }
@@ -321,6 +336,8 @@ class ProductCreateRequest {
   final String? dealTag;
   final String gender;
   final String paymentMode;
+  final String taxType;
+  final String approvalStatus;
 
   const ProductCreateRequest({
     required this.name,
@@ -337,6 +354,8 @@ class ProductCreateRequest {
     this.dealTag,
     this.gender = 'unisex',
     this.paymentMode = 'both',
+    this.taxType = 'non_vat',
+    this.approvalStatus = 'pending',
   });
 
   Map<String, dynamic> toFields() => {
@@ -354,7 +373,41 @@ class ProductCreateRequest {
         if (dealTag != null && dealTag!.isNotEmpty) 'deal_tag': dealTag,
         'gender': gender,
         'payment_mode': paymentMode,
+        'tax_type': taxType,
+        'approval_status': approvalStatus,
       };
+}
+
+class InventoryKpis {
+  final int totalProducts;
+  final int totalStockUnits;
+  final int lowStockCount;
+  final int outOfStockCount;
+  final int expiringSoonCount;
+  final int openAlertsCount;
+  final double inventoryValueNpr;
+
+  const InventoryKpis({
+    this.totalProducts = 0,
+    this.totalStockUnits = 0,
+    this.lowStockCount = 0,
+    this.outOfStockCount = 0,
+    this.expiringSoonCount = 0,
+    this.openAlertsCount = 0,
+    this.inventoryValueNpr = 0,
+  });
+
+  factory InventoryKpis.fromJson(Map<String, dynamic> json) {
+    return InventoryKpis(
+      totalProducts: (json['total_products'] as num?)?.toInt() ?? 0,
+      totalStockUnits: (json['total_stock_units'] as num?)?.toInt() ?? 0,
+      lowStockCount: (json['low_stock_count'] as num?)?.toInt() ?? 0,
+      outOfStockCount: (json['out_of_stock_count'] as num?)?.toInt() ?? 0,
+      expiringSoonCount: (json['expiring_soon_count'] as num?)?.toInt() ?? 0,
+      openAlertsCount: (json['open_alerts_count'] as num?)?.toInt() ?? 0,
+      inventoryValueNpr: (json['inventory_value_npr'] as num?)?.toDouble() ?? 0,
+    );
+  }
 }
 
 class InventoryItem {
@@ -362,14 +415,30 @@ class InventoryItem {
   final String name;
   final String? sku;
   final int stockQty;
+  final int lowStockThreshold;
+  final int reorderPoint;
+  final double priceNpr;
+  final double? costPriceNpr;
   final bool lowStock;
+  final bool outOfStock;
+  final String? nearestExpiry;
+  final int batchCount;
+  final String? primaryImage;
 
   const InventoryItem({
     required this.productId,
     required this.name,
     this.sku,
     required this.stockQty,
+    this.lowStockThreshold = 5,
+    this.reorderPoint = 10,
+    this.priceNpr = 0,
+    this.costPriceNpr,
     this.lowStock = false,
+    this.outOfStock = false,
+    this.nearestExpiry,
+    this.batchCount = 0,
+    this.primaryImage,
   });
 
   factory InventoryItem.fromJson(Map<String, dynamic> json) {
@@ -378,9 +447,312 @@ class InventoryItem {
       name: (json['name'] ?? '') as String,
       sku: json['sku'] as String?,
       stockQty: (json['stock_qty'] as num?)?.toInt() ?? 0,
+      lowStockThreshold: (json['low_stock_threshold'] as num?)?.toInt() ?? 5,
+      reorderPoint: (json['reorder_point'] as num?)?.toInt() ?? 10,
+      priceNpr: (json['price_npr'] as num?)?.toDouble() ?? 0,
+      costPriceNpr: (json['cost_price_npr'] as num?)?.toDouble(),
       lowStock: json['low_stock'] == true || json['low_stock'] == 1,
+      outOfStock: json['out_of_stock'] == true || json['out_of_stock'] == 1,
+      nearestExpiry: json['nearest_expiry'] as String?,
+      batchCount: (json['batch_count'] as num?)?.toInt() ?? 0,
+      primaryImage: AppHelpers.imageUrl(json['primary_image'] as String?),
     );
   }
+}
+
+class InventoryBatch {
+  final int id;
+  final String batchNo;
+  final int quantity;
+  final double? costPriceNpr;
+  final String? expiryDate;
+  final String? receivedAt;
+  final String? notes;
+
+  const InventoryBatch({
+    required this.id,
+    required this.batchNo,
+    required this.quantity,
+    this.costPriceNpr,
+    this.expiryDate,
+    this.receivedAt,
+    this.notes,
+  });
+
+  factory InventoryBatch.fromJson(Map<String, dynamic> json) {
+    return InventoryBatch(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      batchNo: (json['batch_no'] ?? '') as String,
+      quantity: (json['quantity'] as num?)?.toInt() ?? 0,
+      costPriceNpr: (json['cost_price_npr'] as num?)?.toDouble(),
+      expiryDate: json['expiry_date'] as String?,
+      receivedAt: json['received_at'] as String?,
+      notes: json['notes'] as String?,
+    );
+  }
+}
+
+class InventoryLog {
+  final int id;
+  final String changeType;
+  final int quantityBefore;
+  final int quantityChange;
+  final int quantityAfter;
+  final String? reason;
+  final String? createdAt;
+
+  const InventoryLog({
+    required this.id,
+    required this.changeType,
+    required this.quantityBefore,
+    required this.quantityChange,
+    required this.quantityAfter,
+    this.reason,
+    this.createdAt,
+  });
+
+  factory InventoryLog.fromJson(Map<String, dynamic> json) {
+    return InventoryLog(
+      id: (json['id'] as num?)?.toInt() ?? (json['log_id'] as num?)?.toInt() ?? 0,
+      changeType: (json['change_type'] ?? 'manual_adjust') as String,
+      quantityBefore: (json['quantity_before'] as num?)?.toInt() ?? 0,
+      quantityChange: (json['quantity_change'] as num?)?.toInt() ?? 0,
+      quantityAfter: (json['quantity_after'] as num?)?.toInt() ?? 0,
+      reason: json['reason'] as String?,
+      createdAt: json['created_at'] as String?,
+    );
+  }
+}
+
+class InventoryAlert {
+  final int id;
+  final int productId;
+  final String productName;
+  final String? sku;
+  final int stockQty;
+  final String alertType;
+  final int threshold;
+  final String? triggeredAt;
+  final String? resolvedAt;
+  final bool isResolved;
+
+  const InventoryAlert({
+    required this.id,
+    required this.productId,
+    required this.productName,
+    this.sku,
+    required this.stockQty,
+    required this.alertType,
+    required this.threshold,
+    this.triggeredAt,
+    this.resolvedAt,
+    this.isResolved = false,
+  });
+
+  factory InventoryAlert.fromJson(Map<String, dynamic> json) {
+    return InventoryAlert(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      productId: (json['product_id'] as num?)?.toInt() ?? 0,
+      productName: (json['product_name'] ?? '') as String,
+      sku: json['sku'] as String?,
+      stockQty: (json['stock_qty'] as num?)?.toInt() ?? 0,
+      alertType: (json['alert_type'] ?? 'low_stock') as String,
+      threshold: (json['threshold'] as num?)?.toInt() ?? 5,
+      triggeredAt: json['triggered_at'] as String?,
+      resolvedAt: json['resolved_at'] as String?,
+      isResolved: json['is_resolved'] == true || json['resolved_at'] != null,
+    );
+  }
+}
+
+class SellerCategory {
+  final int id;
+  final String name;
+  final String slug;
+  final int? parentId;
+  final String allowedType;
+  final int maxProducts;
+  final int usedProducts;
+  final double commissionPct;
+  final List<SellerCategory> children;
+
+  const SellerCategory({
+    required this.id,
+    required this.name,
+    required this.slug,
+    this.parentId,
+    this.allowedType = 'both',
+    this.maxProducts = 30,
+    this.usedProducts = 0,
+    this.commissionPct = 10,
+    this.children = const [],
+  });
+
+  factory SellerCategory.fromJson(Map<String, dynamic> json) {
+    final rawChildren = (json['children'] as List<dynamic>?) ?? const [];
+    return SellerCategory(
+      id: (json['id'] as num?)?.toInt() ?? (json['category_id'] as num?)?.toInt() ?? 0,
+      name: (json['name'] ?? '') as String,
+      slug: (json['slug'] ?? '') as String,
+      parentId: (json['parent_id'] as num?)?.toInt(),
+      allowedType: (json['allowed_type'] ?? 'both') as String,
+      maxProducts: (json['max_products'] as num?)?.toInt() ?? 30,
+      usedProducts: (json['used_products'] as num?)?.toInt() ?? 0,
+      commissionPct: (json['commission_pct'] as num?)?.toDouble() ?? 10,
+      children: rawChildren.whereType<Map<String, dynamic>>().map(SellerCategory.fromJson).toList(),
+    );
+  }
+}
+
+class SellerTaxInfo {
+  final bool isVatRegistered;
+  final String panNo;
+  final String vatNo;
+  final String defaultTaxType;
+  final double defaultVatRate;
+
+  const SellerTaxInfo({
+    this.isVatRegistered = false,
+    this.panNo = '',
+    this.vatNo = '',
+    this.defaultTaxType = 'non_vat',
+    this.defaultVatRate = 0,
+  });
+
+  factory SellerTaxInfo.fromJson(Map<String, dynamic> json) {
+    return SellerTaxInfo(
+      isVatRegistered: json['is_vat_registered'] == true,
+      panNo: (json['pan_no'] ?? '') as String,
+      vatNo: (json['vat_no'] ?? '') as String,
+      defaultTaxType: (json['default_tax_type'] ?? 'non_vat') as String,
+      defaultVatRate: (json['default_vat_rate'] as num?)?.toDouble() ?? 0,
+    );
+  }
+}
+
+class CsvPreviewRow {
+  final int row;
+  final String sku;
+  final String name;
+  final String categorySlug;
+  final String priceNpr;
+  final String stockQty;
+  final bool valid;
+  final List<String> errors;
+
+  const CsvPreviewRow({
+    required this.row,
+    required this.sku,
+    required this.name,
+    required this.categorySlug,
+    required this.priceNpr,
+    required this.stockQty,
+    required this.valid,
+    required this.errors,
+  });
+
+  factory CsvPreviewRow.fromJson(Map<String, dynamic> json) {
+    return CsvPreviewRow(
+      row: (json['row'] as num?)?.toInt() ?? 0,
+      sku: (json['sku'] ?? '') as String,
+      name: (json['name'] ?? '') as String,
+      categorySlug: (json['category_slug'] ?? '') as String,
+      priceNpr: (json['price_npr'] ?? '').toString(),
+      stockQty: (json['stock_qty'] ?? '').toString(),
+      valid: json['valid'] == true,
+      errors: ((json['errors'] as List<dynamic>?) ?? const []).map((e) => e.toString()).toList(),
+    );
+  }
+}
+
+class CsvPreviewResult {
+  final String filename;
+  final int total;
+  final int valid;
+  final int invalid;
+  final List<CsvPreviewRow> rows;
+
+  const CsvPreviewResult({
+    required this.filename,
+    required this.total,
+    required this.valid,
+    required this.invalid,
+    required this.rows,
+  });
+
+  factory CsvPreviewResult.fromJson(Map<String, dynamic> json) {
+    final data = (json['data'] as Map<String, dynamic>?) ?? json;
+    final sum = (data['summary'] as Map<String, dynamic>?) ?? const {};
+    final list = (data['rows'] as List<dynamic>?) ?? const [];
+    return CsvPreviewResult(
+      filename: (data['filename'] ?? 'upload.csv') as String,
+      total: (sum['total'] as num?)?.toInt() ?? list.length,
+      valid: (sum['valid'] as num?)?.toInt() ?? 0,
+      invalid: (sum['invalid'] as num?)?.toInt() ?? 0,
+      rows: list.whereType<Map<String, dynamic>>().map(CsvPreviewRow.fromJson).toList(),
+    );
+  }
+}
+
+class CsvImportResult {
+  final int imported;
+  final int skipped;
+  final String targetStatus;
+  final List<String> warnings;
+
+  const CsvImportResult({
+    required this.imported,
+    required this.skipped,
+    required this.targetStatus,
+    this.warnings = const [],
+  });
+
+  factory CsvImportResult.fromJson(Map<String, dynamic> json) {
+    final data = (json['data'] as Map<String, dynamic>?) ?? json;
+    return CsvImportResult(
+      imported: (data['imported'] as num?)?.toInt() ?? 0,
+      skipped: (data['skipped'] as num?)?.toInt() ?? 0,
+      targetStatus: (data['target_status'] ?? 'pending') as String,
+      warnings: ((data['warnings'] as List<dynamic>?) ?? const []).map((e) => e.toString()).toList(),
+    );
+  }
+}
+
+class SellerPricingTier {
+  final int id;
+  final int minQty;
+  final int? maxQty;
+  final double priceNpr;
+  final double? discountPct;
+  final String? label;
+
+  const SellerPricingTier({
+    this.id = 0,
+    required this.minQty,
+    this.maxQty,
+    required this.priceNpr,
+    this.discountPct,
+    this.label,
+  });
+
+  factory SellerPricingTier.fromJson(Map<String, dynamic> json) {
+    return SellerPricingTier(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      minQty: (json['min_qty'] as num?)?.toInt() ?? 1,
+      maxQty: (json['max_qty'] as num?)?.toInt(),
+      priceNpr: (json['price_npr'] as num?)?.toDouble() ?? 0,
+      discountPct: (json['discount_pct'] as num?)?.toDouble(),
+      label: json['label'] as String?,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'min_qty': minQty,
+        if (maxQty != null) 'max_qty': maxQty,
+        'price_npr': priceNpr,
+        if (discountPct != null) 'discount_pct': discountPct,
+        if (label != null && label!.isNotEmpty) 'label': label,
+      };
 }
 
 class SellerOrderItem {
@@ -415,6 +787,40 @@ class SellerOrderItem {
   }
 }
 
+class OrderTrackingEvent {
+  final int id;
+  final String eventType;
+  final String eventTitle;
+  final String? eventDescription;
+  final String? location;
+  final DateTime? eventTime;
+  final String? source;
+
+  const OrderTrackingEvent({
+    required this.id,
+    required this.eventType,
+    required this.eventTitle,
+    this.eventDescription,
+    this.location,
+    this.eventTime,
+    this.source,
+  });
+
+  factory OrderTrackingEvent.fromJson(Map<String, dynamic> json) {
+    return OrderTrackingEvent(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      eventType: (json['event_type'] ?? '') as String,
+      eventTitle: (json['event_title'] ?? '') as String,
+      eventDescription: json['event_description'] as String?,
+      location: json['location'] as String?,
+      eventTime: json['event_time'] != null
+          ? DateTime.tryParse(json['event_time'].toString())
+          : null,
+      source: json['source'] as String?,
+    );
+  }
+}
+
 class SellerOrder {
   final int orderId;
   final String orderNo;
@@ -424,8 +830,12 @@ class SellerOrder {
   final String? paymentStatus;
   final String? courierName;
   final String? trackingCode;
+  final String? trackingUrl;
+  final String? trackingType;
+  final String? deliveryEstimate;
   final DateTime? createdAt;
   final List<SellerOrderItem> items;
+  final List<OrderTrackingEvent> trackingEvents;
 
   const SellerOrder({
     required this.orderId,
@@ -436,12 +846,17 @@ class SellerOrder {
     this.paymentStatus,
     this.courierName,
     this.trackingCode,
+    this.trackingUrl,
+    this.trackingType,
+    this.deliveryEstimate,
     this.createdAt,
     this.items = const [],
+    this.trackingEvents = const [],
   });
 
   factory SellerOrder.fromJson(Map<String, dynamic> json) {
     final rawItems = (json['items'] as List<dynamic>?) ?? const [];
+    final rawEvents = (json['tracking_events'] as List<dynamic>?) ?? const [];
     return SellerOrder(
       orderId: (json['order_id'] as num?)?.toInt() ?? 0,
       orderNo: (json['order_no'] ?? json['order_number'] ?? '') as String,
@@ -450,9 +865,13 @@ class SellerOrder {
       orderStatus: (json['order_status'] ?? 'pending') as String,
       paymentStatus: json['payment_status'] as String?,
       courierName: json['courier_name'] as String?,
-      trackingCode: json['tracking_code'] as String?,
+      trackingCode: (json['tracking_code'] ?? json['tracking_id']) as String?,
+      trackingUrl: json['tracking_url'] as String?,
+      trackingType: json['tracking_type'] as String?,
+      deliveryEstimate: json['delivery_estimate'] as String?,
       createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'].toString()) : null,
       items: rawItems.whereType<Map<String, dynamic>>().map(SellerOrderItem.fromJson).toList(),
+      trackingEvents: rawEvents.whereType<Map<String, dynamic>>().map(OrderTrackingEvent.fromJson).toList(),
     );
   }
 }

@@ -115,6 +115,14 @@ class _SellerProfileScreenState extends State<SellerProfileScreen> {
                     if (ok && context.mounted) await provider.logout();
                   },
                 ),
+                const SizedBox(height: AppSizes.xl),
+                const Center(
+                  child: Text(
+                    'Made in Nepal 🇳🇵 • NextGen Innovations',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                ),
               ],
             ),
           );

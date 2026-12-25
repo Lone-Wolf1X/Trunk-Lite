@@ -85,6 +85,10 @@ $stStmt = $pdo->prepare('SELECT * FROM settlements WHERE vendor_id = ? ORDER BY 
 $stStmt->execute([$vid]);
 $settlements = $stStmt->fetchAll();
 
+$docStmt = $pdo->prepare('SELECT doc_type, doc_url, uploaded_at FROM seller_documents WHERE vendor_id = ? ORDER BY id DESC');
+$docStmt->execute([$vid]);
+$sellerDocs = $docStmt->fetchAll();
+
 $pageTitle = $seller['business_name'] . ' — TRUNK Admin';
 require __DIR__ . '/../includes/header.php';
 ?>
@@ -94,7 +98,13 @@ require __DIR__ . '/../includes/header.php';
     <p class="small mb-2"><a href="sellers.php" class="text-decoration-none">&larr; Back to Sellers</a></p>
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
       <div>
-        <h1 class="h3 fw-bold mb-0"><?= e($seller['business_name']) ?></h1>
+        <h1 class="h3 fw-bold mb-0"><?= e($seller['business_name']) ?>
+          <?php if (($seller['onboarding_source'] ?? 'self') === 'admin'): ?>
+            <span class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle fs-6 align-middle ms-1">Admin Onboarded &middot; Introducer: <?= e((string) ($seller['introducer_name'] ?? '-')) ?> (<?= e((string) ($seller['introducer_agent_id'] ?? '-')) ?>)</span>
+          <?php else: ?>
+            <span class="badge bg-light text-dark border fs-6 align-middle ms-1">Self-Enrolled</span>
+          <?php endif; ?>
+        </h1>
         <div class="small text-muted"><?= e($seller['owner_name']) ?> &middot; <?= e($seller['phone']) ?> &middot; <?= e($seller['email'] ?? '') ?></div>
       </div>
       <a href="settlement-new.php?vendor_id=<?= $vid ?>" class="btn btn-trunk btn-sm">+ Create Settlement</a>
@@ -111,10 +121,32 @@ require __DIR__ . '/../includes/header.php';
         <div class="bg-white border rounded-4 p-4 shadow-sm mb-4">
           <h2 class="h5 fw-bold mb-3">Status, KYC &amp; Bank Details</h2>
           <div class="small mb-3">
-            <div><strong>PAN:</strong> <?= e($seller['pan_no'] ?? '-') ?> &middot; <strong>Citizenship:</strong> <?= e($seller['citizenship_no'] ?? '-') ?></div>
-            <div><strong>Bank:</strong> <?= e($seller['bank_name'] ?? '-') ?> (<?= e($seller['bank_account_no'] ?? '-') ?>)</div>
+            <div><strong>Type:</strong> <span class="text-uppercase"><?= e($seller['business_type'] ?? 'individual') ?></span> &middot; <strong>PAN:</strong> <?= e($seller['pan_no'] ?? '-') ?></div>
+            <div><strong>Citizenship:</strong> <?= e($seller['citizenship_no'] ?? '-') ?> &middot; <strong>Reg No:</strong> <?= e($seller['registration_no'] ?? '-') ?> &middot; <strong>VAT:</strong> <?= e($seller['vat_no'] ?? '-') ?></div>
+            <div><strong>Address:</strong> <?= e(implode(', ', array_filter([$seller['address_line1'] ?? '', $seller['address_city'] ?? '', $seller['address_province'] ?? ''])) ?: '-') ?></div>
+            <div><strong>Contact Person:</strong> <?= e($seller['contact_person'] ?? '-') ?> (<?= e($seller['contact_person_phone'] ?? '-') ?>)</div>
+            <div><strong>Bank:</strong> <?= e($seller['bank_name'] ?? '-') ?> (<?= e($seller['bank_account_no'] ?? '-') ?>, <?= e($seller['bank_branch'] ?? '-') ?>)</div>
             <div><strong>eSewa:</strong> <?= e($seller['esewa_id'] ?? '-') ?> &middot; <strong>ConnectIPS:</strong> <?= e($seller['connectips_id'] ?? '-') ?></div>
-            <?php if (!empty($seller['kyc_doc'])): ?>
+            <?php if ($sellerDocs): ?>
+              <div class="mt-3">
+                <div class="fw-bold mb-2">Uploaded Documents (<?= count($sellerDocs) ?>)</div>
+                <div class="d-flex flex-wrap gap-2">
+                  <?php foreach ($sellerDocs as $sd):
+                    $ext = strtolower(pathinfo((string) $sd['doc_url'], PATHINFO_EXTENSION));
+                    $lbl = ucwords(str_replace('_', ' ', (string) $sd['doc_type']));
+                  ?>
+                    <?php if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)): ?>
+                      <a href="../<?= e($sd['doc_url']) ?>" target="_blank" rel="noopener" class="border rounded-3 p-1 bg-light text-decoration-none text-center" style="width:105px;">
+                        <img src="../<?= e($sd['doc_url']) ?>" alt="<?= e($lbl) ?>" class="rounded-2 d-block mx-auto mb-1" style="width:92px;height:64px;object-fit:cover;">
+                        <span class="d-block text-truncate text-dark" style="font-size:11px;"><?= e($lbl) ?></span>
+                      </a>
+                    <?php else: ?>
+                      <a href="../<?= e($sd['doc_url']) ?>" target="_blank" rel="noopener" class="btn btn-trunk-outline btn-sm"><?= e($lbl) ?> &nearr;</a>
+                    <?php endif; ?>
+                  <?php endforeach; ?>
+                </div>
+              </div>
+            <?php elseif (!empty($seller['kyc_doc'])): ?>
               <div class="mt-1"><a href="../<?= e($seller['kyc_doc']) ?>" target="_blank" rel="noopener">View KYC Document &rarr;</a></div>
             <?php endif; ?>
           </div>

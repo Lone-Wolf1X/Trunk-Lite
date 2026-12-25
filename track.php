@@ -60,14 +60,31 @@ elseif ($guestIdInput === '' && $orderNoInput === '') {
 // Load items and logs for matched orders
 $itemsByOrder = [];
 $logsByOrder = [];
+$reviewedMap = [];
 if ($orders) {
     $ids = array_map(static fn ($o) => (int) $o['order_id'], $orders);
     $in = implode(',', array_fill(0, count($ids), '?'));
 
-    $iStmt = db()->prepare("SELECT * FROM order_items WHERE order_id IN ($in)");
+    $iStmt = db()->prepare(
+        "SELECT oi.*, p.slug AS product_slug,
+                (SELECT COALESCE(pi.thumb_url, pi.image_path)
+                 FROM product_images pi
+                 WHERE pi.product_id = oi.product_id
+                 ORDER BY pi.is_primary DESC, pi.sort_order ASC, pi.image_id ASC
+                 LIMIT 1) AS thumb
+         FROM order_items oi
+         LEFT JOIN products p ON p.product_id = oi.product_id
+         WHERE oi.order_id IN ($in)"
+    );
     $iStmt->execute($ids);
     foreach ($iStmt->fetchAll() as $it) {
         $itemsByOrder[(int) $it['order_id']][] = $it;
+    }
+
+    $rStmt = db()->prepare("SELECT order_id, product_id FROM product_reviews WHERE order_id IN ($in)");
+    $rStmt->execute($ids);
+    foreach ($rStmt->fetchAll() as $rr) {
+        $reviewedMap[(int) $rr['order_id'] . '_' . (int) $rr['product_id']] = true;
     }
 
     $lStmt = db()->prepare("SELECT * FROM order_logs WHERE order_id IN ($in) ORDER BY created_at DESC");
@@ -83,7 +100,7 @@ require __DIR__ . '/includes/header.php';
 ?>
 
 <section class="py-4 py-md-5">
-  <div class="container-fluid px-3 px-lg-4" style="max-width:860px;">
+  <div class="container-fluid px-3 px-lg-4">
     <div class="mb-4">
       <div class="small fw-bold text-uppercase" style="color:var(--trunk-emerald);letter-spacing:.12em;">Live Tracking</div>
       <h1 class="h2 fw-bold mb-1">Track Order &amp; <span class="text-trunk-gradient">Guest History</span></h1>
@@ -173,10 +190,35 @@ require __DIR__ . '/includes/header.php';
             <?php if (!empty($itemsByOrder[$oid])): ?>
               <div class="border-top pt-3 mt-3">
                 <div class="small fw-bold text-uppercase text-muted mb-2">Items</div>
-                <?php foreach ($itemsByOrder[$oid] as $it): ?>
-                  <div class="d-flex justify-content-between small mb-1">
+                <?php foreach ($itemsByOrder[$oid] as $it):
+                  $thumb = !empty($it['thumb']) ? (string) $it['thumb'] : 'assets/images/banner.png';
+                ?>
+                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 small mb-1">
                     <span><?= e($it['product_name']) ?> &times; <?= (int) $it['quantity'] ?></span>
-                    <span class="fw-semibold"><?= money($it['line_total_npr']) ?></span>
+                    <div class="d-flex align-items-center gap-2">
+                      <?php if ($o['order_status'] === 'delivered'):
+                        $pid = (int) $it['product_id'];
+                        $isReviewed = !empty($reviewedMap[$oid . '_' . $pid]);
+                      ?>
+                        <?php if ($isReviewed): ?>
+                          <a href="product.php?slug=<?= urlencode((string) ($it['product_slug'] ?? '')) ?>#reviews-section" class="badge bg-success-subtle text-success border border-success-subtle text-decoration-none rounded-pill px-2 py-1">
+                            <i class="bi bi-check2 me-1"></i>Reviewed
+                          </a>
+                        <?php else: ?>
+                          <button type="button" class="btn btn-outline-warning text-dark btn-sm py-0 px-2 rounded-pill"
+                                  onclick='window.openDeliveredReviewModal && window.openDeliveredReviewModal(<?= e(json_encode([
+                                      "order_id" => $oid,
+                                      "order_number" => (string) $o["order_number"],
+                                      "product_id" => $pid,
+                                      "product_name" => (string) $it["product_name"],
+                                      "thumb" => $thumb,
+                                  ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) ?>)'>
+                            <i class="bi bi-star-fill text-warning me-1"></i>Rate &amp; Review
+                          </button>
+                        <?php endif; ?>
+                      <?php endif; ?>
+                      <span class="fw-semibold"><?= money($it['line_total_npr']) ?></span>
+                    </div>
                   </div>
                 <?php endforeach; ?>
                 <div class="d-flex justify-content-between fw-bold border-top pt-2 mt-2" style="color:var(--trunk-blue);">

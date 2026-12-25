@@ -79,9 +79,17 @@ class _ProductFilterSheetState extends State<ProductFilterSheet> {
                         decoration: const InputDecoration(hintText: 'All Categories'),
                         items: [
                           const DropdownMenuItem<String>(value: null, child: Text('All Categories')),
-                          ...categories.map(
-                            (c) => DropdownMenuItem<String>(value: c.slug, child: Text(c.name)),
-                          ),
+                          for (final c in categories) ...[
+                            DropdownMenuItem<String>(
+                              value: c.slug,
+                              child: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                            ),
+                            for (final sub in c.children)
+                              DropdownMenuItem<String>(
+                                value: sub.slug,
+                                child: Text('  └ ${sub.name}'),
+                              ),
+                          ],
                         ],
                         onChanged: (v) => setState(() => _category = v),
                       ),

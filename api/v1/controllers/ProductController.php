@@ -64,20 +64,26 @@ class ProductController
         }
 
         $productId = (int)$product['product_id'];
-        $formatted = format_api_product($this->pdo, $product, true);
+        $formatted = format_api_product($this->pdo, $product, true, true);
         $formatted['description'] = $product['description'] ?? '';
         $formatted['vendor_id'] = isset($product['vendor_id']) ? (int)$product['vendor_id'] : null;
         $formatted['vendor_name'] = $product['vendor_name'] ?? 'TRUNK Official';
 
         $revStmt = $this->pdo->prepare(
-            "SELECT review_id AS id, customer_name, rating, title, review, created_at
+            "SELECT review_id AS id, customer_name, rating, title, review, images_json, is_verified_purchase, created_at
              FROM product_reviews
              WHERE product_id = ? AND status = 'approved'
              ORDER BY created_at DESC
              LIMIT 10"
         );
         $revStmt->execute([$productId]);
-        $reviews = $revStmt->fetchAll(PDO::FETCH_ASSOC);
+        $reviews = array_map(static function (array $rv): array {
+            $imgs = json_decode((string) ($rv['images_json'] ?? ''), true);
+            $rv['images'] = is_array($imgs) ? array_map(static fn ($p) => image_full_url((string) $p), $imgs) : [];
+            $rv['is_verified_purchase'] = !empty($rv['is_verified_purchase']);
+            unset($rv['images_json']);
+            return $rv;
+        }, $revStmt->fetchAll(PDO::FETCH_ASSOC));
 
         $statStmt = $this->pdo->prepare(
             "SELECT COUNT(*) AS cnt, AVG(rating) AS avg_r FROM product_reviews WHERE product_id = ? AND status = 'approved'"
@@ -124,7 +130,7 @@ class ProductController
         $pages = $total > 0 ? (int)ceil($total / $perPage) : 1;
 
         $stmt = $this->pdo->prepare(
-            "SELECT review_id AS id, customer_name, rating, title, review, created_at
+            "SELECT review_id AS id, customer_name, rating, title, review, images_json, is_verified_purchase, created_at
              FROM product_reviews
              WHERE product_id = ? AND status = 'approved'
              ORDER BY created_at DESC
@@ -135,8 +141,16 @@ class ProductController
         $stmt->bindValue(3, $offset, PDO::PARAM_INT);
         $stmt->execute();
 
+        $rows = array_map(static function (array $rv): array {
+            $imgs = json_decode((string) ($rv['images_json'] ?? ''), true);
+            $rv['images'] = is_array($imgs) ? array_map(static fn ($p) => image_full_url((string) $p), $imgs) : [];
+            $rv['is_verified_purchase'] = !empty($rv['is_verified_purchase']);
+            unset($rv['images_json']);
+            return $rv;
+        }, $stmt->fetchAll(PDO::FETCH_ASSOC));
+
         json_success('Reviews fetched.', [
-            'reviews'    => $stmt->fetchAll(PDO::FETCH_ASSOC),
+            'reviews'    => $rows,
             'avg_rating' => $stat && $stat['avg_rating'] !== null ? round((float)$stat['avg_rating'], 2) : 0.0,
             'pagination' => [
                 'total'     => $total,
@@ -197,6 +211,10 @@ class ProductController
             "INSERT INTO notifications (role, type, title, body, link)
              VALUES ('admin', 'review_pending', 'New review pending', ?, '/admin/reviews.php')"
         )->execute(['New ' . (int)$rating . '-star review on ' . $prod['name']]);
+        send_fcm_to_role($this->pdo, 'admin', 'New Review Pending', "{$prod['name']} — {$rating} stars", [
+            'type' => 'review_pending',
+            'link' => '/admin/reviews',
+        ]);
 
         json_success('Review submitted for approval.', [], 201);
     }

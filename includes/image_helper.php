@@ -33,12 +33,31 @@ function upload_and_optimize_image(
 
     $unique = date('Ymd_His') . '_' . bin2hex(random_bytes(5));
 
-    $img = match ($mime) {
-        'image/jpeg' => @imagecreatefromjpeg($file['tmp_name']),
-        'image/png' => @imagecreatefrompng($file['tmp_name']),
-        'image/webp' => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($file['tmp_name']) : false,
-        default => false,
-    };
+    switch ($mime) {
+        case 'image/jpeg':
+            $img = @imagecreatefromjpeg($file['tmp_name']);
+            if ($img && function_exists('exif_read_data')) {
+                $exif = @exif_read_data($file['tmp_name']);
+                $ori = (int) ($exif['Orientation'] ?? 1);
+                if ($ori === 3) {
+                    $img = imagerotate($img, 180, 0);
+                } elseif ($ori === 6) {
+                    $img = imagerotate($img, -90, 0);
+                } elseif ($ori === 8) {
+                    $img = imagerotate($img, 90, 0);
+                }
+            }
+            break;
+        case 'image/png':
+            $img = @imagecreatefrompng($file['tmp_name']);
+            break;
+        case 'image/webp':
+            $img = function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($file['tmp_name']) : false;
+            break;
+        default:
+            $img = false;
+            break;
+    }
     if (!$img) {
         throw new RuntimeException('Could not decode image.');
     }
@@ -50,6 +69,8 @@ function upload_and_optimize_image(
         $resized = imagecreatetruecolor($maxWidth, $newH);
         imagealphablending($resized, false);
         imagesavealpha($resized, true);
+        $trans = imagecolorallocatealpha($resized, 255, 255, 255, 127);
+        imagefill($resized, 0, 0, $trans);
         imagecopyresampled($resized, $img, 0, 0, 0, 0, $maxWidth, $newH, $w, $h);
         imagedestroy($img);
         $img = $resized;
@@ -58,6 +79,9 @@ function upload_and_optimize_image(
     $ext = function_exists('imagewebp') ? 'webp' : 'jpg';
     $mainDest = $uploadDir . '/' . $unique . '.' . $ext;
     if ($ext === 'webp') {
+        imagepalettetotruecolor($img);
+        imagealphablending($img, true);
+        imagesavealpha($img, true);
         imagewebp($img, $mainDest, $quality);
     } else {
         imagejpeg($img, $mainDest, $quality);
@@ -70,6 +94,8 @@ function upload_and_optimize_image(
     $thumb = imagecreatetruecolor($thumbWidth, $thumbWidth);
     imagealphablending($thumb, false);
     imagesavealpha($thumb, true);
+    $tTrans = imagecolorallocatealpha($thumb, 255, 255, 255, 127);
+    imagefill($thumb, 0, 0, $tTrans);
     imagecopyresampled(
         $thumb,
         $img,

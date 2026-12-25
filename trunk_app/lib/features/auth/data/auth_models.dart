@@ -110,12 +110,14 @@ class OtpVerifyRequest {
 class SetPasswordRequest {
   final String email;
   final String otp;
+  final String? verificationToken;
   final String password;
   final String purpose;
 
   const SetPasswordRequest({
     required this.email,
     required this.otp,
+    this.verificationToken,
     required this.password,
     this.purpose = 'password_reset',
   });
@@ -123,6 +125,8 @@ class SetPasswordRequest {
   Map<String, dynamic> toJson() => {
         'email': email.trim().toLowerCase(),
         'otp': otp.trim(),
+        if (verificationToken != null && verificationToken!.isNotEmpty)
+          'verification_token': verificationToken,
         'password': password,
         'purpose': purpose,
       };

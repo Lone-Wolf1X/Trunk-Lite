@@ -15,11 +15,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $name = trim((string) ($_POST['name'] ?? ''));
     $email = strtolower(trim((string) ($_POST['email'] ?? '')));
     $phone = preg_replace('/\s+/', '', trim((string) ($_POST['phone'] ?? '')));
+    $agreeConsent = isset($_POST['agree_consent']);
+    $ageConfirmed = isset($_POST['age_confirmed']);
+    $marketingOptIn = isset($_POST['marketing_opt_in']) ? 1 : 0;
 
     if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $error = 'Valid full name and email address are required.';
     } elseif (!preg_match('/^9[78]\d{8}$/', $phone)) {
         $error = 'Mobile number must be 10 digits starting with 98 or 97.';
+    } elseif (!$agreeConsent || !$ageConfirmed) {
+        $error = 'Please accept the Terms & Privacy Policy and confirm age/guardian consent.';
     } else {
         $pdo = db();
         $mChk = $pdo->prepare('SELECT customer_id, password_hash FROM customers WHERE phone = ? AND deleted_at IS NULL LIMIT 1');
@@ -40,6 +45,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'email' => $email,
                     'phone' => $phone,
                     'order_id' => null,
+                    'age_confirmed' => 1,
+                    'marketing_opt_in' => $marketingOptIn,
                 ];
                 unset($_SESSION['otp_sent'], $_SESSION['otp_verified']);
                 redirect('customer-verify.php');
@@ -72,11 +79,29 @@ require __DIR__ . '/includes/header.php';
           <label class="form-label small fw-semibold">Email *</label>
           <input type="email" name="email" class="form-control rounded-3" required>
         </div>
-        <div class="mb-4">
+        <div class="mb-3">
           <label class="form-label small fw-semibold">Mobile Number *</label>
           <input type="tel" name="phone" placeholder="98XXXXXXXX" class="form-control rounded-3" required>
         </div>
-        <button type="submit" class="btn btn-trunk w-100">Send Verification OTP</button>
+        <div class="form-check mb-2">
+          <input class="form-check-input" type="checkbox" name="agree_consent" id="regConsent" required>
+          <label class="form-check-label small" for="regConsent">
+            I agree to the <a href="legal/terms.php" target="_blank">Terms of Service</a> &amp; <a href="legal/privacy.php" target="_blank">Privacy Policy</a> (minimal data collected only for orders).
+          </label>
+        </div>
+        <div class="form-check mb-2">
+          <input class="form-check-input" type="checkbox" name="age_confirmed" id="regAge" required>
+          <label class="form-check-label small" for="regAge">
+            I am 18+ years old, or registering with parent/guardian consent.
+          </label>
+        </div>
+        <div class="form-check mb-4">
+          <input class="form-check-input" type="checkbox" name="marketing_opt_in" id="regMkt">
+          <label class="form-check-label small text-muted" for="regMkt">
+            Send me seasonal offers (optional — unsubscribe anytime).
+          </label>
+        </div>
+        <button type="submit" class="btn btn-trunk w-100 btn-progress">Send Verification OTP</button>
       </form>
 
       <div class="text-center mt-3 small">

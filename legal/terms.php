@@ -11,7 +11,7 @@ require __DIR__ . '/../includes/header.php';
         <button onclick="window.print()" class="btn btn-trunk-outline btn-sm d-print-none"><i class="bi bi-printer me-1"></i>Print</button>
       </div>
       <h1 class="h2 fw-bold mb-1">Terms &amp; Conditions</h1>
-      <p class="small text-muted mb-4">Last updated: <?= date('F d, Y') ?> · <?= e(app_config('company')) ?></p>
+      <p class="small text-muted mb-4">Last updated: <?= date('F d, Y') ?> · <?= e(app_config('company')) ?> · Made in Nepal 🇳🇵 · Developed &amp; Managed by <a href="https://nextgeninnovations.com.np/" target="_blank" rel="noopener">NextGen Innovations</a></p>
 
       <div class="mb-4 p-3 rounded-3 bg-light small d-print-none">
         <strong>Contents:</strong>
@@ -25,7 +25,7 @@ require __DIR__ . '/../includes/header.php';
 
       <div class="text-secondary small" style="line-height:1.75;">
         <h2 id="acceptance" class="h6 fw-bold text-dark">1. Acceptance of Terms</h2>
-        <p>By accessing or placing an order on TRUNK, operated by <?= e(app_config('company')) ?> (<?= e(app_config('address')) ?>), you agree to these Terms &amp; Conditions in accordance with Nepal's Electronic Transactions Act, 2063 and Electronic Commerce Act, 2081.</p>
+        <p>By accessing or placing an order on TRUNK (Made in Nepal), a project by <a href="https://nextgeninnovations.com.np/" target="_blank" rel="noopener">NextGen Innovations</a> operated by <?= e(app_config('company')) ?> (<?= e(app_config('address')) ?>), you agree to these Terms &amp; Conditions in accordance with Nepal's Electronic Transactions Act, 2063 and Electronic Commerce Act, 2081.</p>
 
         <h2 id="accounts" class="h6 fw-bold text-dark">2. Customer &amp; Seller Accounts</h2>
         <p>Customers may order as guests or create a verified account via email OTP. Each mobile number may be registered once. Sellers must complete Nepal-law KYC verification before listing products.</p>
@@ -40,7 +40,7 @@ require __DIR__ . '/../includes/header.php';
         <p>Sellers are responsible for product authenticity, stock accuracy, and timely dispatch. Platform commissions apply per category and settlements are processed manually with proof upload. TRUNK's liability is limited to the order value.</p>
 
         <h2 id="law" class="h6 fw-bold text-dark">6. Governing Law &amp; Contact</h2>
-        <p>These terms are governed by the laws of Nepal. For disputes or grievances (15-day SLA), contact us via <a href="../contact.php">Contact &amp; Grievance</a>.</p>
+        <p>These terms are governed by the laws of Nepal, with exclusive jurisdiction in the courts of Nepal. For disputes or grievances (15-day SLA), contact us via <a href="contact.php">Contact &amp; Grievance</a>.</p>
       </div>
     </div>
   </div>

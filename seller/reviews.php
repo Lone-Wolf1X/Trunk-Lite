@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/../config/helpers.php';
+require_once __DIR__ . '/../includes/review_helpers.php';
 require_seller();
 
 $pdo = db();
@@ -39,14 +40,33 @@ require __DIR__ . '/../includes/header.php';
       <?php else: ?>
         <div class="table-responsive">
           <table class="table align-middle small mb-0">
-            <thead><tr><th>Product</th><th>Customer</th><th>Rating</th><th>Review</th><th>Status</th><th></th></tr></thead>
+            <thead><tr><th>Product</th><th>Customer</th><th>Rating</th><th>Review &amp; Photos</th><th>Status</th><th></th></tr></thead>
             <tbody>
-              <?php foreach ($reviews as $r): ?>
+              <?php foreach ($reviews as $r):
+                $rImgs = decode_review_images($r['images_json'] ?? null);
+              ?>
                 <tr>
                   <td class="fw-bold"><?= e($r['product_name']) ?></td>
-                  <td><?= e($r['customer_name']) ?></td>
+                  <td>
+                    <?= e($r['customer_name']) ?>
+                    <?php if (!empty($r['is_verified_purchase'])): ?>
+                      <div><span class="badge bg-success-subtle text-success border border-success-subtle">Verified Buyer</span></div>
+                    <?php endif; ?>
+                  </td>
                   <td class="text-warning fw-bold"><?= (int) $r['rating'] ?> &#9733;</td>
-                  <td><strong><?= e($r['title'] ?? '') ?></strong><div><?= e($r['review'] ?? '') ?></div></td>
+                  <td>
+                    <strong><?= e($r['title'] ?? '') ?></strong>
+                    <div><?= e($r['review'] ?? '') ?></div>
+                    <?php if ($rImgs): ?>
+                      <div class="d-flex flex-wrap gap-1 mt-1">
+                        <?php foreach ($rImgs as $img): ?>
+                          <a href="../<?= e($img) ?>" target="_blank" rel="noopener">
+                            <img src="../<?= e($img) ?>" alt="Review photo" class="rounded border" style="width:44px;height:44px;object-fit:cover;">
+                          </a>
+                        <?php endforeach; ?>
+                      </div>
+                    <?php endif; ?>
+                  </td>
                   <td><span class="badge bg-secondary"><?= e($r['status']) ?></span></td>
                   <td>
                     <?php if ($r['status'] !== 'flagged'): ?>

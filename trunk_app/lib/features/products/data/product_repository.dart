@@ -19,6 +19,20 @@ class ProductRepository {
     int page = 1,
     int perPage = 24,
   }) async {
+    final hasOtherFilters = (q != null && q.isNotEmpty) ||
+        (gender != null && gender.isNotEmpty) ||
+        minPrice != null ||
+        maxPrice != null ||
+        onSale;
+
+    if (category != null && category.isNotEmpty && !hasOtherFilters) {
+      final res = await _client.get(
+        ApiEndpoints.categoryDetail(category),
+        query: {'sort': sort, 'page': page, 'per_page': perPage},
+      );
+      return ProductListResponse.fromJson(res.data as Map<String, dynamic>);
+    }
+
     final query = <String, dynamic>{
       'sort': sort,
       'page': page,

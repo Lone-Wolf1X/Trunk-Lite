@@ -6,6 +6,8 @@ require_admin();
 
 $pdo = db();
 $statusFilter = trim((string) ($_GET['status'] ?? 'all'));
+$q = trim((string) ($_GET['q'] ?? ''));
+$catFilter = (int) ($_GET['category_id'] ?? 0);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
@@ -71,18 +73,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$categories = $pdo->query('SELECT * FROM categories ORDER BY sort_order ASC, name ASC')->fetchAll();
+$counts = ['all' => 0, 'pending' => 0, 'returned' => 0, 'approved' => 0, 'rejected' => 0];
+foreach ($pdo->query('SELECT approval_status, COUNT(*) AS cnt FROM products WHERE approval_status != "draft" GROUP BY approval_status')->fetchAll() as $cr) {
+    $k = (string) $cr['approval_status'];
+    if (isset($counts[$k])) {
+        $counts[$k] = (int) $cr['cnt'];
+        $counts['all'] += (int) $cr['cnt'];
+    }
+}
+
+$categories = $pdo->query('SELECT * FROM categories WHERE is_active = 1 ORDER BY sort_order ASC, name ASC')->fetchAll();
 $sql = 'SELECT p.*, c.name AS category_name, v.business_name AS seller_name,
                (SELECT COALESCE(pi.thumb_url, pi.image_path) FROM product_images pi WHERE pi.product_id = p.product_id ORDER BY pi.is_primary DESC, pi.sort_order ASC LIMIT 1) AS primary_image
         FROM products p
         JOIN categories c ON p.category_id = c.category_id
-        LEFT JOIN vendors v ON p.vendor_id = v.vendor_id';
+        LEFT JOIN vendors v ON p.vendor_id = v.vendor_id
+        WHERE p.approval_status != "draft"';
 $params = [];
-if (in_array($statusFilter, ['pending', 'approved', 'rejected'], true)) {
-    $sql .= ' WHERE p.approval_status = ?';
+if (in_array($statusFilter, ['pending', 'returned', 'approved', 'rejected'], true)) {
+    $sql .= ' AND p.approval_status = ?';
     $params[] = $statusFilter;
 }
-$sql .= ' ORDER BY p.product_id DESC LIMIT 120';
+if ($catFilter > 0) {
+    $sql .= ' AND p.category_id = ?';
+    $params[] = $catFilter;
+}
+if ($q !== '') {
+    $sql .= ' AND (p.name LIKE ? OR p.sku LIKE ? OR v.business_name LIKE ?)';
+    $like = '%' . $q . '%';
+    $params[] = $like;
+    $params[] = $like;
+    $params[] = $like;
+}
+$sql .= ' ORDER BY FIELD(p.approval_status, "pending", "returned", "rejected", "approved"), p.product_id DESC LIMIT 120';
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $products = $stmt->fetchAll();
@@ -93,98 +116,159 @@ require __DIR__ . '/../includes/header.php';
 
 <section class="py-4">
   <div class="container-fluid px-3 px-lg-4">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
-      <h1 class="h3 fw-bold mb-0">Products &amp; <span class="text-trunk-gradient">Approval</span></h1>
-      <div class="d-flex gap-2">
-        <?php foreach (['all' => 'All', 'pending' => 'Pending Review', 'approved' => 'Approved', 'rejected' => 'Rejected'] as $sk => $sl): ?>
-          <a href="products.php?status=<?= e($sk) ?>" class="btn btn-sm rounded-pill <?= $statusFilter === $sk ? 'btn-trunk' : 'btn-trunk-outline' ?>"><?= e($sl) ?></a>
-        <?php endforeach; ?>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+      <div>
+        <div class="small fw-bold text-uppercase" style="color:var(--trunk-emerald);letter-spacing:.12em;">Catalog Control</div>
+        <h1 class="h3 fw-bold mb-0">Products &amp; <span class="text-trunk-gradient">Approval Queue</span></h1>
       </div>
+      <button type="button" class="btn btn-trunk btn-sm" data-bs-toggle="modal" data-bs-target="#addTrunkProductModal">
+        <i class="bi bi-plus-circle me-1"></i>Add TRUNK Product
+      </button>
     </div>
 
-    <div class="row g-4">
-      <div class="col-lg-4">
-        <form method="post" action="products.php" enctype="multipart/form-data" class="bg-white border rounded-4 p-4 shadow-sm">
-          <?= csrf_field() ?>
-          <input type="hidden" name="action" value="add">
-          <h2 class="h5 fw-bold mb-3">Add TRUNK Product</h2>
-          <div class="mb-2"><label class="form-label small fw-semibold">Name *</label><input type="text" name="name" class="form-control form-control-sm rounded-3" required></div>
-          <div class="row g-2 mb-2">
-            <div class="col-6"><label class="form-label small fw-semibold">SKU *</label><input type="text" name="sku" class="form-control form-control-sm rounded-3" required></div>
-            <div class="col-6">
-              <label class="form-label small fw-semibold">Category *</label>
-              <select name="category_id" class="form-select form-select-sm rounded-3" required>
-                <?php foreach ($categories as $c): ?><option value="<?= (int) $c['category_id'] ?>"><?= e($c['name']) ?></option><?php endforeach; ?>
-              </select>
-            </div>
-          </div>
-          <div class="row g-2 mb-2">
-            <div class="col-4"><label class="form-label small fw-semibold">Price *</label><input type="number" step="0.01" name="price_npr" class="form-control form-control-sm rounded-3" required></div>
-            <div class="col-4"><label class="form-label small fw-semibold">MRP</label><input type="number" step="0.01" name="mrp_npr" class="form-control form-control-sm rounded-3"></div>
-            <div class="col-4"><label class="form-label small fw-semibold">Offer</label><input type="number" step="0.01" name="offer_price_npr" class="form-control form-control-sm rounded-3"></div>
-          </div>
-          <div class="row g-2 mb-2">
-            <div class="col-4"><label class="form-label small fw-semibold">Stock</label><input type="number" name="stock_qty" value="15" class="form-control form-control-sm rounded-3"></div>
-            <div class="col-4"><label class="form-label small fw-semibold">Type</label><select name="product_type" class="form-select form-select-sm rounded-3"><option value="item">Item</option><option value="hamper">Hamper</option></select></div>
-            <div class="col-4"><label class="form-label small fw-semibold">Pay Mode</label><select name="payment_mode" class="form-select form-select-sm rounded-3"><option value="pay_first">Pay First</option><option value="both">Both</option><option value="cod">COD</option></select></div>
-          </div>
-          <div class="mb-2"><label class="form-label small fw-semibold">Description</label><textarea name="description" rows="2" class="form-control form-control-sm rounded-3"></textarea></div>
-          <div class="mb-3"><label class="form-label small fw-semibold">Image</label><input type="file" name="image" accept="image/jpeg,image/png,image/webp" class="form-control form-control-sm rounded-3"></div>
-          <button type="submit" class="btn btn-trunk w-100">Add Product</button>
-        </form>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+      <div class="d-flex flex-wrap gap-2">
+        <?php
+          $tabs = [
+            'all' => ['All', 'bg-dark'],
+            'pending' => ['Pending Review', 'bg-warning text-dark'],
+            'returned' => ['Returned to Seller', 'bg-info text-dark'],
+            'approved' => ['Approved', 'bg-success'],
+            'rejected' => ['Rejected', 'bg-danger'],
+          ];
+          foreach ($tabs as $sk => [$sl, $sb]):
+        ?>
+          <a href="products.php?status=<?= e($sk) ?>" class="btn btn-sm rounded-pill <?= $statusFilter === $sk ? 'btn-trunk' : 'btn-trunk-outline' ?>">
+            <?= e($sl) ?> <span class="badge <?= $sb ?> ms-1"><?= $counts[$sk] ?></span>
+          </a>
+        <?php endforeach; ?>
       </div>
 
-      <div class="col-lg-8">
-        <div class="bg-white border rounded-4 p-3 p-md-4 shadow-sm">
-          <div class="table-responsive">
-            <table class="table align-middle mb-0 small">
-              <thead><tr><th>Product</th><th>Price</th><th>Offer</th><th>Stock</th><th>Pay</th><th>Active</th><th>Actions</th></tr></thead>
-              <tbody>
-                <?php foreach ($products as $p): ?>
-                  <tr>
-                    <form method="post" action="products.php?status=<?= urlencode($statusFilter) ?>">
-                      <?= csrf_field() ?>
-                      <input type="hidden" name="action" value="update">
-                      <input type="hidden" name="product_id" value="<?= (int) $p['product_id'] ?>">
-                      <td>
-                        <div class="d-flex align-items-center gap-2">
-                          <img src="../<?= e($p['primary_image'] ?: 'assets/images/banner.png') ?>" class="rounded-2" width="40" height="40" style="object-fit:cover;" alt="">
-                          <div>
-                            <div class="fw-bold"><?= e($p['name']) ?></div>
-                            <div class="text-muted" style="font-size:.72rem;">
-                              <?= e($p['sku']) ?> &middot; <?= e($p['seller_name'] ?? 'TRUNK') ?>
-                              <span class="badge <?= $p['approval_status'] === 'approved' ? 'bg-success' : ($p['approval_status'] === 'rejected' ? 'bg-danger' : 'bg-warning text-dark') ?>"><?= e($p['approval_status']) ?></span>
-                            </div>
+      <form method="get" action="products.php" class="d-flex flex-wrap gap-2">
+        <input type="hidden" name="status" value="<?= e($statusFilter) ?>">
+        <select name="category_id" class="form-select form-select-sm rounded-pill" style="max-width:190px;">
+          <option value="0">All Categories</option>
+          <?php foreach ($categories as $c): ?>
+            <option value="<?= (int) $c['category_id'] ?>" <?= $catFilter === (int) $c['category_id'] ? 'selected' : '' ?>><?= e($c['name']) ?></option>
+          <?php endforeach; ?>
+        </select>
+        <input type="search" name="q" value="<?= e($q) ?>" placeholder="Search name, SKU, seller..." class="form-control form-control-sm rounded-pill px-3" style="max-width:210px;">
+        <button type="submit" class="btn btn-trunk-outline btn-sm">Filter</button>
+      </form>
+    </div>
+
+    <div class="bg-white border rounded-4 p-3 p-md-4 shadow-sm">
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th>Category</th>
+              <th>Price</th>
+              <th>Offer</th>
+              <th>Stock</th>
+              <th>Pay</th>
+              <th>Active</th>
+              <th class="text-end">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <?php if (!$products): ?>
+              <tr><td colspan="8" class="text-center text-muted py-5">No products match your filter.</td></tr>
+            <?php else: ?>
+              <?php foreach ($products as $p):
+                $st = (string) $p['approval_status'];
+                $stCls = $st === 'approved' ? 'bg-success' : ($st === 'rejected' ? 'bg-danger' : ($st === 'returned' ? 'bg-info text-dark' : 'bg-warning text-dark'));
+              ?>
+                <tr>
+                  <form method="post" action="products.php?status=<?= urlencode($statusFilter) ?>">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="update">
+                    <input type="hidden" name="product_id" value="<?= (int) $p['product_id'] ?>">
+                    <td>
+                      <div class="d-flex align-items-center gap-2">
+                        <img src="../<?= e($p['primary_image'] ?: 'assets/images/banner.png') ?>" class="rounded-2 border" width="44" height="44" style="object-fit:cover;" alt="">
+                        <div>
+                          <div class="fw-bold"><?= e($p['name']) ?></div>
+                          <div class="text-muted" style="font-size:.72rem;">
+                            <?= e($p['sku']) ?> &middot; <?= e($p['seller_name'] ?? 'TRUNK') ?>
+                            <span class="badge <?= $stCls ?> text-uppercase ms-1"><?= e($st) ?></span>
                           </div>
                         </div>
-                      </td>
-                      <td><input type="number" step="0.01" name="price_npr" value="<?= e((string) $p['price_npr']) ?>" class="form-control form-control-sm" style="width:84px;"></td>
-                      <td><input type="number" step="0.01" name="offer_price_npr" value="<?= e((string) ($p['offer_price_npr'] ?? '')) ?>" placeholder="-" class="form-control form-control-sm" style="width:80px;"></td>
-                      <td><input type="number" name="stock_qty" value="<?= (int) $p['stock_qty'] ?>" class="form-control form-control-sm" style="width:65px;"></td>
-                      <td>
-                        <select name="payment_mode" class="form-select form-select-sm" style="width:92px;">
-                          <option value="pay_first" <?= $p['payment_mode'] === 'pay_first' ? 'selected' : '' ?>>Pay First</option>
-                          <option value="both" <?= $p['payment_mode'] === 'both' ? 'selected' : '' ?>>Both</option>
-                          <option value="cod" <?= $p['payment_mode'] === 'cod' ? 'selected' : '' ?>>COD</option>
-                        </select>
-                      </td>
-                      <td><input class="form-check-input" type="checkbox" name="is_active" value="1" <?= (int) $p['is_active'] === 1 ? 'checked' : '' ?>></td>
-                      <td>
-                        <div class="d-flex gap-1">
-                          <button type="submit" class="btn btn-trunk-outline btn-sm py-0 px-2">Save</button>
-                          <a href="product-review.php?id=<?= (int) $p['product_id'] ?>" class="btn btn-outline-primary btn-sm py-0 px-2">Review</a>
-                        </div>
-                      </td>
-                    </form>
-                  </tr>
-                <?php endforeach; ?>
-              </tbody>
-            </table>
-          </div>
-        </div>
+                      </div>
+                    </td>
+                    <td>
+                      <div><?= e($p['category_name']) ?></div>
+                      <span class="badge bg-light text-dark border" style="font-size:.66rem;"><?= (float) ($p['vat_rate'] ?? 0) > 0 ? '13% VAT' : 'PAN 0%' ?></span>
+                    </td>
+                    <td><input type="number" step="0.01" name="price_npr" value="<?= e((string) $p['price_npr']) ?>" class="form-control form-control-sm" style="width:86px;"></td>
+                    <td><input type="number" step="0.01" name="offer_price_npr" value="<?= e((string) ($p['offer_price_npr'] ?? '')) ?>" placeholder="-" class="form-control form-control-sm" style="width:80px;"></td>
+                    <td><input type="number" name="stock_qty" value="<?= (int) $p['stock_qty'] ?>" class="form-control form-control-sm" style="width:66px;"></td>
+                    <td>
+                      <select name="payment_mode" class="form-select form-select-sm" style="width:94px;">
+                        <option value="pay_first" <?= $p['payment_mode'] === 'pay_first' ? 'selected' : '' ?>>Pay First</option>
+                        <option value="both" <?= $p['payment_mode'] === 'both' ? 'selected' : '' ?>>Both</option>
+                        <option value="cod" <?= $p['payment_mode'] === 'cod' ? 'selected' : '' ?>>COD</option>
+                      </select>
+                    </td>
+                    <td><input class="form-check-input" type="checkbox" name="is_active" value="1" <?= (int) $p['is_active'] === 1 ? 'checked' : '' ?>></td>
+                    <td class="text-end">
+                      <div class="d-flex justify-content-end gap-1">
+                        <button type="submit" class="btn btn-trunk-outline btn-sm py-1 px-2">Save</button>
+                        <a href="product-review.php?id=<?= (int) $p['product_id'] ?>" class="btn <?= $st === 'pending' ? 'btn-trunk fw-semibold' : 'btn-outline-primary' ?> btn-sm py-1 px-2">Review</a>
+                      </div>
+                    </td>
+                  </form>
+                </tr>
+              <?php endforeach; ?>
+            <?php endif; ?>
+          </tbody>
+        </table>
       </div>
     </div>
   </div>
 </section>
+
+<!-- Add TRUNK Product Modal -->
+<div class="modal fade" id="addTrunkProductModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg">
+    <form method="post" action="products.php" enctype="multipart/form-data" class="modal-content rounded-4">
+      <?= csrf_field() ?>
+      <input type="hidden" name="action" value="add">
+      <div class="modal-header">
+        <h5 class="modal-title fw-bold">Add TRUNK Own Product</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body d-grid gap-2">
+        <div class="row g-2">
+          <div class="col-md-8"><label class="form-label small fw-semibold">Name *</label><input type="text" name="name" class="form-control form-control-sm rounded-3" required></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold">SKU *</label><input type="text" name="sku" class="form-control form-control-sm rounded-3" required></div>
+        </div>
+        <div class="row g-2">
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Category *</label>
+            <select name="category_id" class="form-select form-select-sm rounded-3" required>
+              <?php foreach ($categories as $c): ?><option value="<?= (int) $c['category_id'] ?>"><?= e($c['name']) ?></option><?php endforeach; ?>
+            </select>
+          </div>
+          <div class="col-md-3"><label class="form-label small fw-semibold">Type</label><select name="product_type" class="form-select form-select-sm rounded-3"><option value="item">Item</option><option value="hamper">Hamper</option></select></div>
+          <div class="col-md-3"><label class="form-label small fw-semibold">Pay Mode</label><select name="payment_mode" class="form-select form-select-sm rounded-3"><option value="pay_first">Pay First</option><option value="both">Both</option><option value="cod">COD</option></select></div>
+        </div>
+        <div class="row g-2">
+          <div class="col-md-3"><label class="form-label small fw-semibold">Price *</label><input type="number" step="0.01" name="price_npr" class="form-control form-control-sm rounded-3" required></div>
+          <div class="col-md-3"><label class="form-label small fw-semibold">MRP</label><input type="number" step="0.01" name="mrp_npr" class="form-control form-control-sm rounded-3"></div>
+          <div class="col-md-3"><label class="form-label small fw-semibold">Offer</label><input type="number" step="0.01" name="offer_price_npr" class="form-control form-control-sm rounded-3"></div>
+          <div class="col-md-3"><label class="form-label small fw-semibold">Stock</label><input type="number" name="stock_qty" value="15" class="form-control form-control-sm rounded-3"></div>
+        </div>
+        <div><label class="form-label small fw-semibold">Description</label><textarea name="description" rows="2" class="form-control form-control-sm rounded-3"></textarea></div>
+        <div><label class="form-label small fw-semibold">Image</label><input type="file" name="image" accept="image/jpeg,image/png,image/webp" class="form-control form-control-sm rounded-3"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-trunk btn-sm">Publish Product</button>
+      </div>
+    </form>
+  </div>
+</div>
 
 <?php require __DIR__ . '/../includes/footer.php'; ?>

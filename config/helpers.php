@@ -17,7 +17,23 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
     session_start();
 }
 
-function app_config(?string $key = null): mixed
+if (!function_exists('str_starts_with')) {
+    function str_starts_with(string $haystack, string $needle): bool {
+        return $needle === '' || strpos($haystack, $needle) === 0;
+    }
+}
+if (!function_exists('str_contains')) {
+    function str_contains(string $haystack, string $needle): bool {
+        return $needle === '' || strpos($haystack, $needle) !== false;
+    }
+}
+if (!function_exists('str_ends_with')) {
+    function str_ends_with(string $haystack, string $needle): bool {
+        return $needle === '' || substr($haystack, -strlen($needle)) === $needle;
+    }
+}
+
+function app_config(?string $key = null)
 {
     global $APP_CONFIG;
     if ($key === null) {
@@ -52,7 +68,7 @@ function ktm_today(): string
     return (new DateTimeImmutable('now', new DateTimeZone('Asia/Kathmandu')))->format('Y-m-d');
 }
 
-function money(float|int|string $amount): string
+function money($amount): string
 {
     return 'NPR ' . number_format((float) $amount, 2);
 }
@@ -73,20 +89,83 @@ function setting(string $key, string $default = ''): string
             foreach ($rows as $r) {
                 $cache[$r['setting_key']] = (string) $r['setting_value'];
             }
-        } catch (Throwable) {
+        } catch (Throwable $e) {
             // Table may not be ready yet
         }
     }
     return array_key_exists($key, $cache) && $cache[$key] !== '' ? $cache[$key] : $default;
 }
 
-function whatsapp_url(string $message): string
+function whatsapp_url(string $message, ?string $customNumber = null): string
 {
-    $num = preg_replace('/\D/', '', setting('whatsapp_number', '9779800000000'));
+    $raw = $customNumber !== null && trim($customNumber) !== '' ? $customNumber : setting('whatsapp_number', '9779800000000');
+    $num = preg_replace('/\D/', '', (string) $raw);
+    if (strlen($num) === 10 && $num[0] === '9') {
+        $num = '977' . $num;
+    }
     if ($num === '') {
         $num = '9779800000000';
     }
     return 'https://wa.me/' . $num . '?text=' . rawurlencode($message);
+}
+
+function whatsapp_channels(): array
+{
+    $channels = [];
+    $orders = trim(setting('whatsapp_number', '9779800000000'));
+    if ($orders !== '') {
+        $channels[] = [
+            'label' => 'Orders & Delivery Support',
+            'icon'  => 'bi-bag-check',
+            'num'   => $orders,
+            'msg'   => 'Hi TRUNK! I need help with an order or delivery.',
+        ];
+    }
+    $seller = trim(setting('whatsapp_seller_number', ''));
+    if ($seller !== '') {
+        $channels[] = [
+            'label' => 'Seller Onboarding & KYC',
+            'icon'  => 'bi-shop',
+            'num'   => $seller,
+            'msg'   => 'Hi TRUNK! I need help with Seller Onboarding or KYC.',
+        ];
+    }
+    $griev = trim(setting('whatsapp_grievance_number', ''));
+    if ($griev !== '') {
+        $channels[] = [
+            'label' => 'Complaints & Refunds',
+            'icon'  => 'bi-shield-exclamation',
+            'num'   => $griev,
+            'msg'   => 'Hi TRUNK! I want to report an issue or request a refund.',
+        ];
+    }
+    return $channels;
+}
+
+function social_links(): array
+{
+    $defs = [
+        'social_facebook'  => ['label' => 'Facebook',  'icon' => 'bi-facebook'],
+        'social_instagram' => ['label' => 'Instagram', 'icon' => 'bi-instagram'],
+        'social_tiktok'    => ['label' => 'TikTok',    'icon' => 'bi-tiktok'],
+        'social_youtube'   => ['label' => 'YouTube',   'icon' => 'bi-youtube'],
+        'social_x'         => ['label' => 'X',         'icon' => 'bi-twitter-x'],
+        'social_linkedin'  => ['label' => 'LinkedIn',  'icon' => 'bi-linkedin'],
+        'social_threads'   => ['label' => 'Threads',   'icon' => 'bi-threads'],
+    ];
+    $out = [];
+    foreach ($defs as $key => $meta) {
+        $url = trim(setting($key, ''));
+        if ($url !== '' && preg_match('#^https?://#i', $url)) {
+            $out[] = [
+                'key'   => $key,
+                'label' => $meta['label'],
+                'icon'  => $meta['icon'],
+                'url'   => $url,
+            ];
+        }
+    }
+    return $out;
 }
 
 function csrf_token(): string
@@ -154,6 +233,9 @@ function parse_guest_code(string $code): ?int
 
 function current_guest_id(): ?int
 {
+    if (!empty($_SESSION['customer_id'])) {
+        return (int) $_SESSION['customer_id'];
+    }
     if (!empty($_SESSION['guest_customer_id'])) {
         return (int) $_SESSION['guest_customer_id'];
     }
@@ -286,13 +368,61 @@ function safe_upload_proof(array $file, string $subdir = 'settlements', int $max
     return 'assets/uploads/' . $subdir . '/' . $filename;
 }
 
-function log_audit(string $actorType, ?int $actorId, string $action, string $details = ''): void
-{
+function log_audit(
+    string $actorType,
+    ?int $actorId,
+    string $action,
+    string $details = '',
+    ?string $entityType = null,
+    ?int $entityId = null
+): void {
     try {
-        db()->prepare('INSERT INTO audit_logs (actor_type, actor_id, action, details) VALUES (?, ?, ?, ?)')
-            ->execute([$actorType, $actorId, $action, $details !== '' ? $details : null]);
-    } catch (Throwable) {
+        $actorName = null;
+        if ($actorType === 'admin' && !empty($_SESSION['admin_username'])) {
+            $actorName = (string) $_SESSION['admin_username'];
+        } elseif ($actorType === 'seller' && !empty($_SESSION['vendor_name'])) {
+            $actorName = (string) $_SESSION['vendor_name'];
+        } elseif ($actorType === 'customer' && !empty($_SESSION['customer_name'])) {
+            $actorName = (string) $_SESSION['customer_name'];
+        } elseif ($actorType === 'system') {
+            $actorName = 'System';
+        }
+        $ip = substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45) ?: null;
+        $ua = substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255) ?: null;
+
+        db()->prepare(
+            'INSERT INTO audit_logs (actor_type, actor_id, actor_name, action, entity_type, entity_id, details, ip_address, user_agent)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([
+            $actorType,
+            $actorId,
+            $actorName,
+            $action,
+            $entityType,
+            $entityId,
+            $details !== '' ? $details : null,
+            $ip,
+            $ua,
+        ]);
+    } catch (Throwable $e) {
     }
+}
+
+function seller_portal_url(string $path = 'login.php'): string
+{
+    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+    $host = $_SERVER['HTTP_HOST'] ?? 'nextgeninnovations.com.np';
+    $script = str_replace('\\', '/', (string) ($_SERVER['SCRIPT_NAME'] ?? ''));
+    $base = '';
+    if (preg_match('#^(.*?)/(admin|seller|api)(?:/|$)#', $script, $m)) {
+        $base = $m[1];
+    } elseif ($host === 'nextgeninnovations.com.np') {
+        $base = '/trunk';
+    }
+    if (PHP_SAPI === 'cli' && $host === 'nextgeninnovations.com.np') {
+        $scheme = 'https';
+    }
+    return $scheme . '://' . $host . $base . '/seller/' . ltrim($path, '/');
 }
 
 function is_seller(): bool
@@ -305,6 +435,55 @@ function require_seller(): void
     if (!is_seller()) {
         redirect('login.php');
     }
+
+    // Tight session binding & idle timeout (2 hours)
+    $uaHash = hash('sha256', (string) ($_SERVER['HTTP_USER_AGENT'] ?? 'cli'));
+    if (!empty($_SESSION['seller_ua_hash']) && !hash_equals((string) $_SESSION['seller_ua_hash'], $uaHash)) {
+        unset($_SESSION['vendor_user_id'], $_SESSION['vendor_id'], $_SESSION['vendor_name'], $_SESSION['seller_ua_hash'], $_SESSION['seller_last_activity']);
+        flash('error', 'Session expired for security. Please sign in again.');
+        redirect('login.php');
+    }
+    if (!empty($_SESSION['seller_last_activity']) && (time() - (int) $_SESSION['seller_last_activity']) > 7200) {
+        unset($_SESSION['vendor_user_id'], $_SESSION['vendor_id'], $_SESSION['vendor_name'], $_SESSION['seller_ua_hash'], $_SESSION['seller_last_activity']);
+        flash('error', 'Session timed out due to inactivity. Please sign in again.');
+        redirect('login.php');
+    }
+    $_SESSION['seller_ua_hash'] = $uaHash;
+    $_SESSION['seller_last_activity'] = time();
+
+    $vid = (int) ($_SESSION['vendor_id'] ?? 0);
+    $st = db()->prepare(
+        'SELECT v.business_name, v.status, v.kyc_status, v.kyc_progress, v.kyc_stage, v.status_reason, vu.email
+         FROM vendors v
+         LEFT JOIN vendor_users vu ON v.vendor_id = vu.vendor_id
+         WHERE v.vendor_id = ? LIMIT 1'
+    );
+    $st->execute([$vid]);
+    $v = $st->fetch();
+    if (!$v) {
+        unset($_SESSION['vendor_user_id'], $_SESSION['vendor_id'], $_SESSION['vendor_name'], $_SESSION['seller_ua_hash'], $_SESSION['seller_last_activity']);
+        redirect('login.php');
+    }
+    if ($v['status'] !== 'approved' || $v['kyc_status'] !== 'verified') {
+        $stepCountStmt = db()->prepare('SELECT COUNT(DISTINCT step) FROM seller_onboarding_steps WHERE vendor_id = ?');
+        $stepCountStmt->execute([$vid]);
+        $doneSteps = (int) $stepCountStmt->fetchColumn();
+        if (($doneSteps < 6 || ($v['kyc_stage'] ?? '') === 'returned' || $v['kyc_status'] === 'rejected') && $v['status'] === 'pending') {
+            $targetStep = ($v['kyc_stage'] ?? '') === 'returned' ? 3 : ($v['kyc_status'] === 'rejected' ? 4 : min(6, $doneSteps + 1));
+            redirect('onboarding.php?step=' . $targetStep);
+        }
+        unset($_SESSION['vendor_user_id'], $_SESSION['vendor_id'], $_SESSION['vendor_name'], $_SESSION['seller_ua_hash'], $_SESSION['seller_last_activity']);
+        if ($v['status'] === 'pending' && $v['kyc_status'] !== 'rejected') {
+            $_SESSION['onboarding_submitted'] = [
+                'shop_name' => (string) ($v['business_name'] ?? 'Your Seller Shop'),
+                'email' => (string) ($v['email'] ?? ''),
+                'email_sent' => true,
+            ];
+            redirect('onboarding.php?submitted=1');
+        }
+        flash('error', 'Your seller account is currently ' . $v['status'] . ($v['kyc_status'] === 'rejected' ? ' (KYC rejected)' : '') . '. Please contact TRUNK Admin.');
+        redirect('login.php');
+    }
 }
 
 function notify_panel(string $role, ?int $userId, string $type, string $title, string $body = '', string $link = ''): void
@@ -313,7 +492,7 @@ function notify_panel(string $role, ?int $userId, string $type, string $title, s
         db()->prepare(
             'INSERT INTO notifications (user_id, role, type, title, body, link) VALUES (?, ?, ?, ?, ?, ?)'
         )->execute([$userId, $role, $type, $title, $body !== '' ? $body : null, $link !== '' ? $link : null]);
-    } catch (Throwable) {
+    } catch (Throwable $e) {
     }
 }
 
@@ -328,7 +507,7 @@ function unread_notifications(string $role, ?int $userId = null, int $limit = 8)
         $st = db()->prepare('SELECT * FROM notifications WHERE role = ? AND is_read = 0 ORDER BY notification_id DESC LIMIT ?');
         $st->execute([$role, $limit]);
         return $st->fetchAll();
-    } catch (Throwable) {
+    } catch (Throwable $e) {
         return [];
     }
 }

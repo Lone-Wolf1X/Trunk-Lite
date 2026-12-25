@@ -13,6 +13,9 @@ class OrdersProvider extends ChangeNotifier {
   bool _isLoading = false;
   bool _isLoadingMore = false;
   bool _isPlacingOrder = false;
+  bool _isLoadingPaymentConfig = false;
+  bool _isUploadingProof = false;
+  PaymentConfigResponse? _paymentConfig;
   String? _error;
 
   List<Order> get orders => _orders;
@@ -22,6 +25,9 @@ class OrdersProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get isLoadingMore => _isLoadingMore;
   bool get isPlacingOrder => _isPlacingOrder;
+  bool get isLoadingPaymentConfig => _isLoadingPaymentConfig;
+  bool get isUploadingProof => _isUploadingProof;
+  PaymentConfigResponse? get paymentConfig => _paymentConfig;
   String? get error => _error;
   bool get hasMore => _page < _pages;
 
@@ -95,6 +101,56 @@ class OrdersProvider extends ChangeNotifier {
       _isPlacingOrder = false;
       notifyListeners();
       return (null, 'Could not place order.');
+    }
+  }
+
+  Future<PaymentConfigResponse?> loadPaymentMethods({bool force = false}) async {
+    if (!force && _paymentConfig != null) {
+      return _paymentConfig;
+    }
+    _isLoadingPaymentConfig = true;
+    notifyListeners();
+    try {
+      _paymentConfig = await _repo.getPaymentMethods();
+      return _paymentConfig;
+    } catch (_) {
+      return _paymentConfig;
+    } finally {
+      _isLoadingPaymentConfig = false;
+      notifyListeners();
+    }
+  }
+
+  Future<(Map<String, dynamic>?, String?)> uploadOrderProof({
+    required int orderId,
+    required int methodId,
+    required String methodCode,
+    required String methodLabel,
+    required String txnRef,
+    required String imagePath,
+  }) async {
+    _isUploadingProof = true;
+    notifyListeners();
+    try {
+      final data = await _repo.uploadOrderProof(
+        orderId: orderId,
+        methodId: methodId,
+        methodCode: methodCode,
+        methodLabel: methodLabel,
+        txnRef: txnRef,
+        imagePath: imagePath,
+      );
+      _isUploadingProof = false;
+      notifyListeners();
+      return (data, null);
+    } on ApiException catch (e) {
+      _isUploadingProof = false;
+      notifyListeners();
+      return (null, e.message);
+    } catch (_) {
+      _isUploadingProof = false;
+      notifyListeners();
+      return (null, 'Could not upload payment proof. Please try again.');
     }
   }
 

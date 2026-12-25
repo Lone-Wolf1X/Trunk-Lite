@@ -19,14 +19,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Password must be at least 8 characters.';
     } elseif ($pass !== $pass2) {
         $error = 'Passwords do not match.';
-    } elseif (!verify_otp(db(), $email, $otp, 'password_reset')) {
-        $error = 'Invalid or expired OTP code.';
     } else {
-        db()->prepare('UPDATE customers SET password_hash = ? WHERE email = ?')
-            ->execute([password_hash($pass, PASSWORD_DEFAULT), $email]);
-        unset($_SESSION['reset_email']);
-        flash('success', 'Password reset successfully! Please login with your new password.');
-        redirect('customer-login.php');
+        $vRes = verify_otp_detailed(db(), $email, $otp, 'password_reset');
+        if (!$vRes['ok']) {
+            $error = (string) $vRes['message'];
+        } else {
+            db()->prepare('UPDATE customers SET password_hash = ? WHERE email = ?')
+                ->execute([password_hash($pass, PASSWORD_DEFAULT), $email]);
+            unset($_SESSION['reset_email']);
+            flash('success', 'Password reset successfully! Please login with your new password.');
+            redirect('customer-login.php');
+        }
     }
 }
 

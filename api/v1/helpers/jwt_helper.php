@@ -22,7 +22,7 @@ function base64url_encode(string $data): string
     return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
 }
 
-function base64url_decode(string $data): string|false
+function base64url_decode(string $data)
 {
     $remainder = strlen($data) % 4;
     if ($remainder) {

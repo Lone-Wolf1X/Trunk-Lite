@@ -2,10 +2,12 @@
 declare(strict_types=1);
 require_once __DIR__ . '/../config/helpers.php';
 require_once __DIR__ . '/../includes/product_helpers.php';
+require_once __DIR__ . '/../includes/order_flow_helper.php';
 require_seller();
 
 $pdo = db();
 $vid = (int) $_SESSION['vendor_id'];
+$sellerUserId = (int) ($_SESSION['vendor_user_id'] ?? $vid);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
@@ -21,47 +23,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect('orders.php');
     }
 
-    // Verify this seller has items in this order
-    $chk = $pdo->prepare('SELECT o.* FROM orders o JOIN order_items oi ON o.order_id = oi.order_id WHERE o.order_id = ? AND oi.vendor_id = ? LIMIT 1');
+    $chk = $pdo->prepare('SELECT o.order_id FROM orders o JOIN order_items oi ON o.order_id = oi.order_id WHERE o.order_id = ? AND oi.vendor_id = ? LIMIT 1');
     $chk->execute([$orderId, $vid]);
-    $ord = $chk->fetch();
-
-    if (!$ord) {
+    if (!$chk->fetch()) {
         flash('error', 'Order not found.');
         redirect('orders.php');
     }
-    if ($ord['payment_type'] === 'pay_first' && $ord['payment_status'] !== 'verified') {
-        flash('error', 'Payment is not verified yet by TRUNK Admin. Seller cannot confirm/pack/dispatch unverified Pay First orders.');
-        redirect('orders.php');
-    }
 
-    try {
-        $pdo->beginTransaction();
-        $pdo->prepare('UPDATE orders SET order_status = ?, courier_name = ?, tracking_code = ?, tracking_url = ? WHERE order_id = ?')
-            ->execute([$newStatus, $courier !== '' ? $courier : $ord['courier_name'], $tracking !== '' ? $tracking : $ord['tracking_code'], $trackingUrl !== '' ? $trackingUrl : $ord['tracking_url'], $orderId]);
-        if ($newStatus === 'delivered') {
-            credit_order_seller_earnings($pdo, $orderId);
-        }
-        $pdo->prepare('INSERT INTO order_logs (order_id, note) VALUES (?, ?)')
-            ->execute([$orderId, "Seller updated status to {$newStatus}" . ($courier !== '' ? " via {$courier}" : '')]);
-        $pdo->commit();
-        flash('success', "Order {$ord['order_number']} updated to {$newStatus}.");
-    } catch (PDOException $e) {
-        $pdo->rollBack();
-        flash('error', 'Could not update order: ' . $e->getMessage());
-    }
+    $res = order_transition($pdo, $orderId, $newStatus, $sellerUserId, 'seller', null, [
+        'courier_name'  => $courier,
+        'tracking_code' => $tracking,
+        'tracking_url'  => $trackingUrl,
+    ]);
+    flash($res['ok'] ? 'success' : 'error', $res['message']);
     redirect('orders.php');
 }
 
-$oStmt = $pdo->prepare(
-    'SELECT DISTINCT o.*
-     FROM orders o
-     JOIN order_items oi ON o.order_id = oi.order_id
-     WHERE oi.vendor_id = ?
-     ORDER BY o.created_at DESC'
-);
-$oStmt->execute([$vid]);
+$statusFilter = trim((string) ($_GET['status'] ?? ''));
+$tabs = [
+    ''           => 'All',
+    'pending'    => 'Pending',
+    'confirmed'  => 'Confirmed',
+    'packed'     => 'Packed',
+    'dispatched' => 'Dispatched',
+    'delivered'  => 'Delivered',
+    'cancelled'  => 'Cancelled',
+];
+
+$sql = 'SELECT DISTINCT o.*
+        FROM orders o
+        JOIN order_items oi ON o.order_id = oi.order_id
+        WHERE oi.vendor_id = ?';
+$params = [$vid];
+if ($statusFilter !== '' && array_key_exists($statusFilter, $tabs)) {
+    $sql .= ' AND o.order_status = ?';
+    $params[] = $statusFilter;
+}
+$sql .= ' ORDER BY o.created_at DESC';
+
+$oStmt = $pdo->prepare($sql);
+$oStmt->execute($params);
 $orders = $oStmt->fetchAll();
+
+$couriers = get_courier_providers();
 
 $pageTitle = 'Seller Orders — TRUNK';
 require __DIR__ . '/../includes/header.php';
@@ -69,18 +73,35 @@ require __DIR__ . '/../includes/header.php';
 
 <section class="py-4">
   <div class="container-fluid px-3 px-lg-4">
-    <h1 class="h3 fw-bold mb-4">My <span class="text-trunk-gradient">Orders</span></h1>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+      <h1 class="h3 fw-bold mb-0">My <span class="text-trunk-gradient">Orders</span></h1>
+    </div>
+
+    <ul class="nav nav-pills gap-2 mb-4">
+      <?php foreach ($tabs as $key => $label): ?>
+        <li class="nav-item">
+          <a class="nav-link rounded-pill py-1 px-3 <?= $statusFilter === $key ? 'active' : 'bg-white border text-dark' ?>" href="orders.php<?= $key !== '' ? '?status=' . e($key) : '' ?>">
+            <?= e($label) ?>
+          </a>
+        </li>
+      <?php endforeach; ?>
+    </ul>
 
     <?php if (!$orders): ?>
-      <div class="bg-white border rounded-4 p-5 text-center shadow-sm"><p class="text-muted mb-0">No orders for your products yet.</p></div>
+      <div class="bg-white border rounded-4 p-5 text-center shadow-sm"><p class="text-muted mb-0">No orders found in this view.</p></div>
     <?php else: ?>
       <div class="d-grid gap-3">
-        <?php foreach ($orders as $o): ?>
+        <?php foreach ($orders as $o):
+          $oid = (int) $o['order_id'];
+        ?>
           <div class="bg-white border rounded-4 p-4 shadow-sm">
             <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
               <div>
-                <div class="fw-bold fs-5" style="color:var(--trunk-blue);"><?= e($o['order_number']) ?></div>
-                <div class="small text-muted"><?= e($o['ship_name']) ?> &middot; <?= e($o['ship_city']) ?>, <?= e($o['ship_address']) ?></div>
+                <div class="d-flex align-items-center gap-2">
+                  <a href="order-view.php?id=<?= $oid ?>" class="fw-bold fs-5 text-decoration-none" style="color:var(--trunk-blue);"><?= e($o['order_number']) ?></a>
+                  <a href="order-view.php?id=<?= $oid ?>" class="btn btn-outline-primary btn-sm py-0 px-2 rounded-pill">Manage Order &rarr;</a>
+                </div>
+                <div class="small text-muted mt-1"><?= e($o['ship_name']) ?> &middot; <?= e($o['ship_city']) ?>, <?= e($o['ship_address']) ?></div>
               </div>
               <div class="text-end">
                 <span class="badge bg-secondary text-uppercase"><?= e($o['order_status']) ?></span>
@@ -89,11 +110,11 @@ require __DIR__ . '/../includes/header.php';
             </div>
 
             <?php if ($o['payment_type'] === 'pay_first' && $o['payment_status'] !== 'verified'): ?>
-              <div class="alert alert-warning py-2 small mb-0">Waiting for Admin payment verification before you can confirm &amp; pack.</div>
+              <div class="alert alert-warning py-2 small mb-0">Waiting for Admin payment verification before you can pack &amp; dispatch.</div>
             <?php else: ?>
               <form method="post" action="orders.php" class="row g-2 align-items-end">
                 <?= csrf_field() ?>
-                <input type="hidden" name="order_id" value="<?= (int) $o['order_id'] ?>">
+                <input type="hidden" name="order_id" value="<?= $oid ?>">
                 <div class="col-md-2">
                   <label class="form-label small fw-semibold">Status</label>
                   <select name="order_status" class="form-select form-select-sm rounded-3">
@@ -103,8 +124,13 @@ require __DIR__ . '/../includes/header.php';
                   </select>
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label small fw-semibold">Courier Name</label>
-                  <input type="text" name="courier_name" value="<?= e($o['courier_name'] ?? '') ?>" placeholder="Pathao / NCM" class="form-control form-control-sm rounded-3">
+                  <label class="form-label small fw-semibold">Courier</label>
+                  <select name="courier_name" class="form-select form-select-sm rounded-3">
+                    <option value="">-- Courier --</option>
+                    <?php foreach ($couriers as $slug => $c): ?>
+                      <option value="<?= e($slug) ?>" <?= ($o['courier_name'] === $slug || $o['courier_name'] === $c['name']) ? 'selected' : '' ?>><?= e($c['name']) ?></option>
+                    <?php endforeach; ?>
+                  </select>
                 </div>
                 <div class="col-md-3">
                   <label class="form-label small fw-semibold">Tracking ID</label>
@@ -112,7 +138,7 @@ require __DIR__ . '/../includes/header.php';
                 </div>
                 <div class="col-md-2">
                   <label class="form-label small fw-semibold">Tracking Link</label>
-                  <input type="url" name="tracking_url" value="<?= e($o['tracking_url'] ?? '') ?>" class="form-control form-control-sm rounded-3">
+                  <input type="url" name="tracking_url" value="<?= e($o['tracking_url'] ?? '') ?>" placeholder="Auto if blank" class="form-control form-control-sm rounded-3">
                 </div>
                 <div class="col-md-2">
                   <button type="submit" class="btn btn-trunk btn-sm w-100">Update</button>

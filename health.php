@@ -6,7 +6,7 @@ header('Content-Type: application/json; charset=utf-8');
 $dbOk = false;
 try {
     $dbOk = (int) db()->query('SELECT 1')->fetchColumn() === 1;
-} catch (Throwable) {
+} catch (Throwable $e) {
 }
 $uploadsWritable = is_writable(__DIR__ . '/assets/uploads');
 $ok = $dbOk && $uploadsWritable;

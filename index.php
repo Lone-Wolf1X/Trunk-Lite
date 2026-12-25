@@ -4,29 +4,52 @@ $pageTitle = 'TRUNK — Curated Gift Hampers & Essentials';
 require __DIR__ . '/includes/header.php';
 require_once __DIR__ . '/includes/product_helpers.php';
 
-$categories = get_categories();
+$categories = db()->query(
+    'SELECT c.*,
+            (SELECT COUNT(*)
+             FROM products p
+             JOIN categories pc ON pc.category_id = p.category_id
+             WHERE p.is_active = 1 AND p.approval_status = "approved"
+               AND (pc.category_id = c.category_id
+                    OR pc.parent_id = c.category_id
+                    OR pc.parent_id IN (SELECT c2.category_id FROM categories c2 WHERE c2.parent_id = c.category_id))) AS product_count
+     FROM categories c
+     WHERE c.parent_id IS NULL AND c.featured = 1 AND c.is_active = 1
+     ORDER BY c.sort_order ASC, c.name ASC'
+)->fetchAll();
 $featured = get_products('', '', '', 8);
 $heroBanners = get_active_banners('hero');
 $campaignBanners = get_active_banners('campaign');
 $activeSeasonCampaigns = get_active_season_campaigns();
 
 $catIcons = [
-    'hampers' => 'bi-gift',
-    'beauty' => 'bi-stars',
-    'grooming' => 'bi-droplet',
-    'perfumes' => 'bi-flower1',
-    'chocolates' => 'bi-heart',
-    'watches' => 'bi-watch',
-    'belts-wallets' => 'bi-wallet2',
-    'purses' => 'bi-handbag',
-    'bouquets' => 'bi-flower2',
+    'fashion-apparel' => 'bi-bag-heart',
+    'electronics-gadgets' => 'bi-laptop',
+    'home-furniture-living' => 'bi-house-heart',
+    'beauty-personal-care' => 'bi-stars',
+    'grocery-food' => 'bi-basket2',
+    'sports-fitness' => 'bi-bicycle',
+    'baby-kids-toys' => 'bi-balloon',
+    'automotive-accessories' => 'bi-car-front',
+    'books-stationery-office' => 'bi-book',
+    'hardware-tools-construction' => 'bi-tools',
+    'jewellery-accessories' => 'bi-gem',
+    'pet-supplies' => 'bi-heart-pulse',
+    'musical-instruments' => 'bi-music-note-beamed',
+    'travel-luggage' => 'bi-luggage',
+    'gifts-crafts-handmade' => 'bi-gift',
+    'garden-outdoor' => 'bi-flower1',
+    'new-year-special' => 'bi-calendar-event',
+    'valentine-special' => 'bi-heart',
+    'dashain-special' => 'bi-brightness-high',
+    'tihar-special' => 'bi-lamp',
 ];
 ?>
 
-<?php if ($heroBanners): ?>
-<section class="trunk-hero py-4 py-md-5">
-  <div class="container-fluid px-3 px-lg-4">
-    <div id="trunkHeroCarousel" class="carousel slide" data-bs-ride="carousel">
+<section class="py-4">
+  <div class="trunk-shell">
+  <?php if ($heroBanners): ?>
+    <div id="trunkHeroCarousel" class="carousel slide trunk-hero-frame" data-bs-ride="carousel" data-bs-interval="5000">
       <?php if (count($heroBanners) > 1): ?>
       <div class="carousel-indicators">
         <?php foreach ($heroBanners as $idx => $b): ?>
@@ -37,23 +60,22 @@ $catIcons = [
       <div class="carousel-inner">
         <?php foreach ($heroBanners as $idx => $b): ?>
           <div class="carousel-item <?= $idx === 0 ? 'active' : '' ?>">
-            <div class="row align-items-center g-4 py-lg-3">
-              <div class="col-lg-6">
-                <span class="badge bg-white bg-opacity-10 border border-white border-opacity-25 rounded-pill px-3 py-2 mb-3">
-                  <i class="bi bi-stars me-1"></i>CURATED IN LALITPUR, NEPAL
-                </span>
-                <h1 class="display-5 fw-bold mb-3"><?= e($b['title']) ?></h1>
-                <?php if (!empty($b['subtitle'])): ?>
-                  <p class="lead text-white-50 mb-4"><?= e($b['subtitle']) ?></p>
-                <?php endif; ?>
-                <div class="d-flex flex-wrap gap-2">
-                  <a href="<?= e(safe_url($b['link_url'] ?? '', 'shop.php')) ?>" class="btn btn-trunk snow-cap"><?= e($b['button_text'] ?: 'Shop Collection') ?> <i class="bi bi-arrow-right ms-1"></i></a>
-                  <a href="track.php" class="btn btn-outline-light rounded-pill px-4"><i class="bi bi-truck me-1"></i>Track Order</a>
-                </div>
-              </div>
-              <div class="col-lg-6 text-center">
-                <div class="p-2 rounded-4 bg-white bg-opacity-10 border border-white border-opacity-25 shadow-lg">
-                  <img src="<?= e($b['image_path']) ?>" alt="<?= e($b['title']) ?>" class="img-fluid rounded-3 w-100" style="aspect-ratio:16/10;object-fit:cover;">
+            <div class="trunk-hero-banner">
+              <img src="<?= e($b['image_path']) ?>" alt="<?= e($b['title']) ?>" class="trunk-hero-img" <?= $idx > 0 ? 'loading="lazy"' : '' ?>>
+              <div class="trunk-hero-overlay"></div>
+              <div class="trunk-hero-content px-4 px-md-5">
+                <div style="max-width:580px;">
+                  <span class="badge rounded-pill bg-white bg-opacity-20 border border-white border-opacity-25 px-3 py-2 mb-3">
+                    🇳🇵 Made in Nepal
+                  </span>
+                  <h1 class="display-6 fw-bold text-white mb-2"><?= e($b['title']) ?></h1>
+                  <?php if (!empty($b['subtitle'])): ?>
+                    <p class="text-white-50 mb-4"><?= e($b['subtitle']) ?></p>
+                  <?php endif; ?>
+                  <div class="d-flex flex-wrap gap-2">
+                    <a href="<?= e(safe_url($b['link_url'] ?? '', 'shop.php')) ?>" class="btn btn-trunk snow-cap"><?= e($b['button_text'] ?: 'Shop Now') ?> <i class="bi bi-arrow-right ms-1"></i></a>
+                    <a href="#categories-section" class="btn btn-outline-light rounded-pill px-4">Explore Categories</a>
+                  </div>
                 </div>
               </div>
             </div>
@@ -61,13 +83,27 @@ $catIcons = [
         <?php endforeach; ?>
       </div>
       <?php if (count($heroBanners) > 1): ?>
-        <button class="carousel-control-prev" type="button" data-bs-target="#trunkHeroCarousel" data-bs-slide="prev" style="width:44px;"><span class="carousel-control-prev-icon"></span></button>
-        <button class="carousel-control-next" type="button" data-bs-target="#trunkHeroCarousel" data-bs-slide="next" style="width:44px;"><span class="carousel-control-next-icon"></span></button>
+        <button class="carousel-control-prev" type="button" data-bs-target="#trunkHeroCarousel" data-bs-slide="prev"><span class="carousel-control-prev-icon"></span></button>
+        <button class="carousel-control-next" type="button" data-bs-target="#trunkHeroCarousel" data-bs-slide="next"><span class="carousel-control-next-icon"></span></button>
       <?php endif; ?>
     </div>
+  <?php else: ?>
+    <div class="trunk-hero-banner trunk-hero-frame" style="background:var(--trunk-gradient);">
+      <div class="trunk-hero-content px-4 px-md-5">
+        <div style="max-width:580px;">
+          <span class="badge rounded-pill bg-white bg-opacity-20 border border-white border-opacity-25 px-3 py-2 mb-3">🇳🇵 Made in Nepal</span>
+          <h1 class="display-6 fw-bold text-white mb-2">Thoughtful Gifts &amp; Everyday Nepal Essentials</h1>
+          <p class="text-white-50 mb-4">Curated hampers, local crafts &amp; trusted Nepali sellers — delivered with care.</p>
+          <div class="d-flex flex-wrap gap-2">
+            <a href="shop.php" class="btn btn-light text-success fw-bold rounded-pill px-4">Shop Collection <i class="bi bi-arrow-right ms-1"></i></a>
+            <a href="#categories-section" class="btn btn-outline-light rounded-pill px-4">Explore Categories</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  <?php endif; ?>
   </div>
 </section>
-<?php endif; ?>
 
 <?php if ($activeSeasonCampaigns): ?>
 <section class="pt-4">
@@ -126,27 +162,38 @@ $catIcons = [
 <?php endif; ?>
 
 <?php if ($categories): ?>
-<section class="py-5">
-  <div class="container-fluid px-3 px-lg-4">
-    <div class="d-flex justify-content-between align-items-end mb-4">
+<section class="py-5" id="categories-section">
+  <div class="trunk-shell">
+    <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-4">
       <div>
-        <div class="small fw-bold text-uppercase" style="color:var(--trunk-emerald);letter-spacing:.12em;">Browse</div>
-        <h2 class="h3 fw-bold mb-0">Shop by <span class="text-trunk-gradient">Category</span></h2>
+        <div class="small fw-semibold text-uppercase" style="color:var(--trunk-emerald);letter-spacing:.12em;">Curated Departments</div>
+        <h2 class="h3 fw-bold mb-0">Explore by <span class="text-trunk-gradient">Category</span></h2>
       </div>
-      <a href="shop.php" class="small fw-semibold text-decoration-none" style="color:var(--trunk-blue);">View All &rarr;</a>
+      <a href="shop.php" class="btn btn-trunk-outline btn-sm rounded-pill px-3">All <?= count($categories) ?> Categories &rarr;</a>
     </div>
 
-    <div class="row g-2 g-md-3 row-cols-2 row-cols-sm-3 row-cols-lg-5">
-      <?php foreach ($categories as $cat): ?>
-        <?php $icon = $catIcons[$cat['slug']] ?? 'bi-box-seam'; ?>
-        <div class="col">
-          <a href="shop.php?category=<?= urlencode((string) $cat['slug']) ?>" class="card h-100 border rounded-4 text-decoration-none text-center p-3 shadow-sm">
-            <div class="mx-auto mb-2 d-grid place-items-center rounded-3" style="width:46px;height:46px;background:rgba(15,123,108,.1);color:var(--trunk-emerald);display:grid;place-items:center;">
-              <i class="bi <?= e($icon) ?> fs-5"></i>
+    <div class="cat-grid-modern">
+      <?php foreach (array_slice($categories, 0, 12) as $idx => $cat): ?>
+        <?php
+          $icon = $catIcons[$cat['slug']] ?? 'bi-box-seam';
+          $cnt = (int) ($cat['product_count'] ?? 0);
+          $isSeasonal = !empty($cat['is_seasonal']);
+        ?>
+        <a href="shop.php?category=<?= urlencode((string) $cat['slug']) ?>" class="cat-link-wrap fade-up-stagger" style="animation-delay: <?= min($idx * 35, 320) ?>ms;">
+          <article class="cat-card-modern">
+            <div class="cat-icon-modern">
+              <i class="bi <?= e($icon) ?>"></i>
             </div>
-            <div class="fw-semibold small text-dark"><?= e($cat['name']) ?></div>
-          </a>
-        </div>
+            <div class="cat-info-modern">
+              <h3 class="cat-title-modern"><?= e($cat['name']) ?></h3>
+              <p class="cat-meta-modern">
+                <?php if ($isSeasonal): ?><span class="cat-season-dot" aria-hidden="true"></span>Seasonal &middot; <?php endif; ?>
+                <?= $cnt > 0 ? ($cnt . ' products') : 'Explore picks' ?>
+              </p>
+            </div>
+            <span class="cat-arrow-modern" aria-hidden="true"><i class="bi bi-arrow-right-short"></i></span>
+          </article>
+        </a>
       <?php endforeach; ?>
     </div>
   </div>
@@ -154,7 +201,7 @@ $catIcons = [
 <?php endif; ?>
 
 <section class="pb-5">
-  <div class="container-fluid px-3 px-lg-4">
+  <div class="trunk-shell">
     <div class="d-flex justify-content-between align-items-end mb-4">
       <div>
         <div class="small fw-bold text-uppercase" style="color:var(--trunk-emerald);letter-spacing:.12em;">Featured</div>
@@ -197,15 +244,15 @@ $catIcons = [
       <div class="col-6 col-lg-3">
         <div class="bg-white border rounded-4 p-3 h-100">
           <i class="bi bi-truck fs-4" style="color:var(--trunk-emerald);"></i>
-          <h3 class="h6 fw-bold mt-2 mb-1">Fast Valley Delivery</h3>
-          <p class="small text-muted mb-0">Same-day / next-day inside Kathmandu Valley via Pathao.</p>
+          <h3 class="h6 fw-bold mt-2 mb-1">Free Delivery NPR 5,000+</h3>
+          <p class="small text-muted mb-0">Free delivery on orders NPR 5,000+ in eligible locations; transparent fee below.</p>
         </div>
       </div>
       <div class="col-6 col-lg-3">
         <div class="bg-white border rounded-4 p-3 h-100">
           <i class="bi bi-geo-alt fs-4" style="color:var(--trunk-emerald);"></i>
-          <h3 class="h6 fw-bold mt-2 mb-1">Nationwide NCM</h3>
-          <p class="small text-muted mb-0">Reliable courier shipping across major cities in Nepal.</p>
+          <h3 class="h6 fw-bold mt-2 mb-1">Location-Based Rates</h3>
+          <p class="small text-muted mb-0">Check availability &amp; calculated delivery charges at checkout.</p>
         </div>
       </div>
       <div class="col-6 col-lg-3">

@@ -16,20 +16,66 @@ if (!$customer) {
     redirect('customer-logout.php');
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    verify_csrf();
+    $act = (string) ($_POST['privacy_action'] ?? '');
+    if ($act === 'toggle_marketing') {
+        $opt = isset($_POST['marketing_opt_in']) ? 1 : 0;
+        $pdo->prepare('UPDATE customers SET marketing_opt_in = ?, unsubscribed_at = ? WHERE customer_id = ?')
+            ->execute([$opt, $opt ? null : date('Y-m-d H:i:s'), $cid]);
+        flash('success', $opt ? 'Subscribed to seasonal updates.' : 'Unsubscribed from promotional emails.');
+        redirect('customer-account.php#privacy');
+    } elseif ($act === 'delete_account') {
+        $anonEmail = 'deleted_' . $cid . '_' . bin2hex(random_bytes(3)) . '@deleted.trunk.local';
+        $anonPhone = '000' . str_pad((string) $cid, 7, '0', STR_PAD_LEFT);
+        $pdo->prepare(
+            'UPDATE customers
+             SET full_name = "Deleted User", email = ?, phone = ?, password_hash = NULL, google_id = NULL,
+                 is_active = 0, marketing_opt_in = 0, deleted_at = NOW()
+             WHERE customer_id = ?'
+        )->execute([$anonEmail, $anonPhone, $cid]);
+        session_destroy();
+        redirect('index.php');
+    }
+}
+
 $oStmt = $pdo->prepare('SELECT * FROM orders WHERE customer_id = ? ORDER BY created_at DESC');
 $oStmt->execute([$cid]);
 $orders = $oStmt->fetchAll();
 
 $itemsByOrder = [];
+$reviewedMap = [];
 if ($orders) {
     $ids = array_map(static fn ($o) => (int) $o['order_id'], $orders);
     $in = implode(',', array_fill(0, count($ids), '?'));
-    $iStmt = $pdo->prepare("SELECT * FROM order_items WHERE order_id IN ($in)");
+    $iStmt = $pdo->prepare(
+        "SELECT oi.*, p.slug AS product_slug,
+                (SELECT COALESCE(pi.thumb_url, pi.image_path)
+                 FROM product_images pi
+                 WHERE pi.product_id = oi.product_id
+                 ORDER BY pi.is_primary DESC, pi.sort_order ASC, pi.image_id ASC
+                 LIMIT 1) AS thumb
+         FROM order_items oi
+         LEFT JOIN products p ON p.product_id = oi.product_id
+         WHERE oi.order_id IN ($in)"
+    );
     $iStmt->execute($ids);
     foreach ($iStmt->fetchAll() as $it) {
         $itemsByOrder[(int) $it['order_id']][] = $it;
     }
+
+    $rStmt = $pdo->prepare("SELECT order_id, product_id FROM product_reviews WHERE customer_id = ? OR order_id IN ($in)");
+    $rStmt->execute(array_merge([$cid], $ids));
+    foreach ($rStmt->fetchAll() as $rr) {
+        if (!empty($rr['order_id'])) {
+            $reviewedMap[(int) $rr['order_id'] . '_' . (int) $rr['product_id']] = true;
+        }
+        $reviewedMap['prod_' . (int) $rr['product_id']] = true;
+    }
 }
+
+require_once __DIR__ . '/includes/review_helpers.php';
+$pendingReviewBanner = get_pending_delivered_review_items($pdo, $cid, 6);
 
 $pageTitle = 'My Account — TRUNK';
 require __DIR__ . '/includes/header.php';
@@ -37,6 +83,22 @@ require __DIR__ . '/includes/header.php';
 
 <section class="py-4 py-md-5">
   <div class="container-fluid px-3 px-lg-4">
+    <?php if ($pendingReviewBanner): ?>
+      <div class="alert border rounded-4 p-3 p-md-4 mb-4 d-flex flex-wrap justify-content-between align-items-center gap-3 shadow-sm" style="background:#fffbeb;border-color:#fde68a !important;">
+        <div>
+          <div class="small fw-bold text-uppercase" style="color:#b45309;">Order Delivered! Share Your Experience</div>
+          <div class="fw-bold" style="color:var(--trunk-blue);">
+            <?= count($pendingReviewBanner) ?> delivered item(s) waiting for your rating, review &amp; photos
+          </div>
+          <div class="small text-muted">Product: <?= e($pendingReviewBanner[0]['product_name']) ?> (<?= e($pendingReviewBanner[0]['order_number']) ?>)</div>
+        </div>
+        <button type="button" class="btn btn-warning text-dark fw-bold btn-sm rounded-pill px-4"
+                onclick='window.openDeliveredReviewModal && window.openDeliveredReviewModal(<?= e(json_encode($pendingReviewBanner[0], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) ?>)'>
+          <i class="bi bi-star-fill me-1"></i>Rate &amp; Upload Photos Now
+        </button>
+      </div>
+    <?php endif; ?>
+
     <div class="rounded-4 p-4 mb-4 border d-flex flex-wrap justify-content-between align-items-center gap-3" style="background:var(--trunk-mint-bg);border-color:#bde5d8 !important;">
       <div>
         <div class="small fw-bold text-uppercase" style="color:var(--trunk-emerald);">
@@ -77,9 +139,34 @@ require __DIR__ . '/includes/header.php';
               </div>
             </div>
             <?php if (!empty($itemsByOrder[$oid])): ?>
-              <div class="small text-muted border-top pt-2 mt-2">
-                <?php foreach ($itemsByOrder[$oid] as $it): ?>
-                  <div><?= e($it['product_name']) ?> &times; <?= (int) $it['quantity'] ?> — <?= money($it['line_total_npr']) ?></div>
+              <div class="small text-muted border-top pt-2 mt-2 d-grid gap-1">
+                <?php foreach ($itemsByOrder[$oid] as $it):
+                  $thumb = !empty($it['thumb']) ? (string) $it['thumb'] : 'assets/images/banner.png';
+                ?>
+                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <span><?= e($it['product_name']) ?> &times; <?= (int) $it['quantity'] ?> — <?= money($it['line_total_npr']) ?></span>
+                    <?php if ($o['order_status'] === 'delivered'):
+                      $pid = (int) $it['product_id'];
+                      $isReviewed = !empty($reviewedMap[$oid . '_' . $pid]) || !empty($reviewedMap['prod_' . $pid]);
+                    ?>
+                      <?php if ($isReviewed): ?>
+                        <a href="product.php?slug=<?= urlencode((string) ($it['product_slug'] ?? '')) ?>#reviews-section" class="badge bg-success-subtle text-success border border-success-subtle text-decoration-none rounded-pill px-2 py-1">
+                          <i class="bi bi-check2 me-1"></i>Reviewed
+                        </a>
+                      <?php else: ?>
+                        <button type="button" class="btn btn-outline-warning text-dark btn-sm py-0 px-2 rounded-pill"
+                                onclick='window.openDeliveredReviewModal && window.openDeliveredReviewModal(<?= e(json_encode([
+                                    "order_id" => $oid,
+                                    "order_number" => (string) $o["order_number"],
+                                    "product_id" => $pid,
+                                    "product_name" => (string) $it["product_name"],
+                                    "thumb" => $thumb,
+                                ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) ?>)'>
+                          <i class="bi bi-star-fill text-warning me-1"></i>Rate &amp; Review
+                        </button>
+                      <?php endif; ?>
+                    <?php endif; ?>
+                  </div>
                 <?php endforeach; ?>
               </div>
             <?php endif; ?>
@@ -93,6 +180,34 @@ require __DIR__ . '/includes/header.php';
         <?php endforeach; ?>
       </div>
     <?php endif; ?>
+
+    <!-- Privacy, Unsubscribe & Data Deletion Controls -->
+    <div id="privacy" class="bg-white border rounded-4 p-4 shadow-sm mt-4">
+      <h2 class="h5 fw-bold mb-2"><i class="bi bi-shield-check me-2 text-success"></i>Privacy, Consent &amp; Data Controls</h2>
+      <p class="small text-muted mb-3">Manage your promotional email consent or permanently delete and anonymize your account data.</p>
+
+      <div class="row g-3 align-items-center">
+        <div class="col-md-7">
+          <form method="post" action="customer-account.php" class="d-flex align-items-center gap-3">
+            <?= csrf_field() ?>
+            <input type="hidden" name="privacy_action" value="toggle_marketing">
+            <div class="form-check form-switch m-0">
+              <input class="form-check-input" type="checkbox" name="marketing_opt_in" value="1" id="accMktSwitch" data-ui="squash" <?= !empty($customer['marketing_opt_in']) ? 'checked' : '' ?> onchange="this.form.submit()">
+              <label class="form-check-label small fw-semibold" for="accMktSwitch">Receive seasonal offers &amp; updates (optional)</label>
+            </div>
+          </form>
+        </div>
+        <div class="col-md-5 text-md-end">
+          <form method="post" action="customer-account.php" id="deleteAccForm" class="d-inline">
+            <?= csrf_field() ?>
+            <input type="hidden" name="privacy_action" value="delete_account">
+            <button type="button" class="btn btn-outline-danger btn-sm rounded-pill px-3" data-hold-confirm="Hold 1s to Delete Account &amp; Data" data-hold-ms="900">
+              <i class="bi bi-trash me-1"></i>Hold to Delete My Data
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
   </div>
 </section>
 

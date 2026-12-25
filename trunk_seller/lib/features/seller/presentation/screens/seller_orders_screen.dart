@@ -26,7 +26,7 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 6,
+      length: 7,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Orders'),
@@ -36,6 +36,7 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
               Tab(text: 'All'),
               Tab(text: 'Pending'),
               Tab(text: 'Confirmed'),
+              Tab(text: 'Packed'),
               Tab(text: 'Dispatched'),
               Tab(text: 'Delivered'),
               Tab(text: 'Cancelled'),
@@ -45,7 +46,15 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
         body: Consumer<SellerProvider>(
           builder: (context, provider, _) {
             if (provider.isLoading && provider.orders.isEmpty) return const LoadingIndicator();
-            const statuses = [null, 'pending', 'confirmed', 'dispatched', 'delivered', 'cancelled'];
+            const statuses = [
+              null,
+              'pending',
+              'confirmed',
+              'packed',
+              'dispatched',
+              'delivered',
+              'cancelled',
+            ];
             return TabBarView(
               children: statuses.map((st) {
                 final list = st == null ? provider.orders : provider.orders.where((o) => o.orderStatus == st).toList();

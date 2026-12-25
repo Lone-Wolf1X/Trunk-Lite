@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__, 3) . '/includes/product_helpers.php';
 require_once dirname(__DIR__, 3) . '/includes/campaign_helpers.php';
 require_once dirname(__DIR__, 3) . '/includes/image_helper.php';
+require_once dirname(__DIR__, 3) . '/includes/order_flow_helper.php';
 
 class AdminController
 {
@@ -348,6 +349,11 @@ class AdminController
         if (!empty($prod['vendor_id'])) {
             $this->pdo->prepare("INSERT INTO notifications (user_id, role, type, title, body) VALUES (?, 'seller', 'product_approved', 'Product approved', ?)")
                 ->execute([(int)$prod['vendor_id'], "Your product '{$prod['name']}' is now live."]);
+            send_fcm_to_user($this->pdo, (int)$prod['vendor_id'], 'seller', 'Product Approved', "{$prod['name']} is now live", [
+                'type'       => 'product_approved',
+                'product_id' => (string)$productId,
+                'link'       => '/seller/products',
+            ]);
         }
         $this->audit($adminId, 'product_approve', "product_id={$productId}");
 
@@ -374,6 +380,11 @@ class AdminController
         if (!empty($prod['vendor_id'])) {
             $this->pdo->prepare("INSERT INTO notifications (user_id, role, type, title, body) VALUES (?, 'seller', 'product_rejected', 'Product rejected', ?)")
                 ->execute([(int)$prod['vendor_id'], "Your product '{$prod['name']}' was rejected: {$reason}"]);
+            send_fcm_to_user($this->pdo, (int)$prod['vendor_id'], 'seller', 'Product Rejected', "{$prod['name']}: {$reason}", [
+                'type'       => 'product_approved',
+                'product_id' => (string)$productId,
+                'link'       => '/seller/products',
+            ]);
         }
         $this->audit($adminId, 'product_reject', "product_id={$productId}, reason={$reason}");
 
@@ -506,6 +517,11 @@ class AdminController
                 ->execute([$vendorId, "Settlement {$settlementNo} of NPR {$amount} via {$medium} is processing."]);
             $this->audit($adminId, 'settlement_create', "settlement_id={$settlementId}, vendor_id={$vendorId}, amount={$amount}");
             $this->pdo->commit();
+            send_fcm_to_user($this->pdo, $vendorId, 'seller', 'Settlement Created', "NPR {$amount} via {$medium}", [
+                'type'          => 'settlement_created',
+                'settlement_id' => (string)$settlementId,
+                'link'          => "/seller/settlements/{$settlementId}",
+            ]);
         } catch (Throwable $e) {
             if ($this->pdo->inTransaction()) {
                 $this->pdo->rollBack();
@@ -958,5 +974,97 @@ class AdminController
             json_error('Notification not found.', 404);
         }
         json_response(['ok' => true, 'message' => 'Marked as read']);
+    }
+
+    public function showOrder(int $orderId): void
+    {
+        $this->adminId();
+        $stmt = $this->pdo->prepare(
+            'SELECT o.*, c.full_name AS customer_name, c.email AS customer_email, c.phone AS customer_phone
+             FROM orders o LEFT JOIN customers c ON c.customer_id = o.customer_id
+             WHERE o.order_id = ? LIMIT 1'
+        );
+        $stmt->execute([$orderId]);
+        $order = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$order) {
+            json_error('Order not found.', 404);
+        }
+
+        $itemsStmt = $this->pdo->prepare(
+            'SELECT oi.*, v.business_name AS seller_name
+             FROM order_items oi LEFT JOIN vendors v ON v.vendor_id = oi.vendor_id
+             WHERE oi.order_id = ?'
+        );
+        $itemsStmt->execute([$orderId]);
+
+        $payStmt = $this->pdo->prepare('SELECT * FROM payments WHERE order_id = ? ORDER BY created_at DESC');
+        $payStmt->execute([$orderId]);
+
+        $histStmt = $this->pdo->prepare(
+            'SELECT id, old_status, new_status, changed_by, changed_by_role, reason, created_at
+             FROM order_status_history WHERE order_id = ? ORDER BY created_at ASC, id ASC'
+        );
+        $histStmt->execute([$orderId]);
+
+        json_success('Order fetched.', [
+            'order'           => $order,
+            'items'           => $itemsStmt->fetchAll(PDO::FETCH_ASSOC),
+            'payments'        => $payStmt->fetchAll(PDO::FETCH_ASSOC),
+            'tracking_events' => get_tracking_events($this->pdo, $orderId),
+            'status_history'  => $histStmt->fetchAll(PDO::FETCH_ASSOC),
+        ]);
+    }
+
+    public function updateOrderStatus(int $orderId): void
+    {
+        $adminId = $this->adminId();
+        $data = get_json_input();
+        $newStatus = trim((string)($data['status'] ?? $data['order_status'] ?? ''));
+        if ($newStatus === '') {
+            json_error('status is required.', 422);
+        }
+        $reason = trim((string)($data['reason'] ?? $data['note'] ?? ''));
+        $extra = [
+            'courier_name'      => trim((string)($data['courier_name'] ?? $data['courier'] ?? '')),
+            'tracking_code'     => trim((string)($data['tracking_code'] ?? $data['tracking_id'] ?? '')),
+            'tracking_url'      => trim((string)($data['tracking_url'] ?? '')),
+            'delivery_estimate' => trim((string)($data['delivery_estimate'] ?? '')),
+            'confirm_payment'   => !empty($data['confirm_payment']),
+        ];
+
+        $res = order_transition($this->pdo, $orderId, $newStatus, $adminId, 'admin', $reason !== '' ? $reason : null, $extra);
+        if (!$res['ok']) {
+            json_error($res['message'], 422);
+        }
+        $this->audit($adminId, 'order_status_updated', "Order #{$orderId} -> {$res['status']}");
+        json_response(['ok' => true, 'message' => $res['message'], 'order_status' => $res['status']]);
+    }
+
+    public function confirmPayment(int $orderId): void
+    {
+        $adminId = $this->adminId();
+        $data = get_json_input();
+        $reason = trim((string)($data['note'] ?? 'Payment confirmed by admin via API'));
+
+        $res = order_transition($this->pdo, $orderId, 'confirmed', $adminId, 'admin', $reason, ['confirm_payment' => true]);
+        if (!$res['ok']) {
+            json_error($res['message'], 422);
+        }
+        $this->audit($adminId, 'order_payment_confirmed', "Order #{$orderId} payment verified & confirmed");
+        json_response(['ok' => true, 'message' => $res['message'], 'order_status' => $res['status'], 'payment_status' => 'verified']);
+    }
+
+    public function cancelOrder(int $orderId): void
+    {
+        $adminId = $this->adminId();
+        $data = get_json_input();
+        $reason = trim((string)($data['reason'] ?? 'Cancelled by admin'));
+
+        $res = order_transition($this->pdo, $orderId, 'cancelled', $adminId, 'admin', $reason);
+        if (!$res['ok']) {
+            json_error($res['message'], 422);
+        }
+        $this->audit($adminId, 'order_cancelled', "Order #{$orderId} cancelled: {$reason}");
+        json_response(['ok' => true, 'message' => $res['message'], 'order_status' => $res['status']]);
     }
 }

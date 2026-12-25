@@ -19,7 +19,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($cust && can_send_otp($pdo, $email)) {
             $otp = create_otp($pdo, $email, null, 'password_reset');
-            send_mail($email, $cust['full_name'], 'Reset your password — TRUNK Store', otp_email_html($otp, $cust['full_name']));
+            send_mail(
+                $email,
+                $cust['full_name'],
+                'Reset your password — TRUNK Store',
+                otp_email_html($otp, $cust['full_name']),
+                otp_email_text($otp, $cust['full_name'])
+            );
         }
 
         $_SESSION['reset_email'] = $email;

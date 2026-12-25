@@ -135,6 +135,11 @@ require __DIR__ . '/../includes/header.php';
           <i class="bi bi-box-arrow-in-right me-1"></i>Sign In
         </button>
       </form>
+      <div class="text-center mt-4 pt-3 border-top">
+        <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-1">
+          🇳🇵 Made in Nepal &middot; Developed &amp; Managed by NextGen Innovations
+        </span>
+      </div>
     </div>
   </div>
 </section>

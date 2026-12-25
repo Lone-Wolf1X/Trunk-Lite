@@ -10,6 +10,25 @@ $vStmt = $pdo->prepare('SELECT * FROM vendors WHERE vendor_id = ? LIMIT 1');
 $vStmt->execute([$vid]);
 $vendor = $vStmt->fetch();
 
+$stepStmt = $pdo->prepare('SELECT step FROM seller_onboarding_steps WHERE vendor_id = ? ORDER BY step ASC');
+$stepStmt->execute([$vid]);
+$completedSteps = array_map('intval', $stepStmt->fetchAll(PDO::FETCH_COLUMN));
+$stepTitles = [
+    1 => 'Account & Email OTP',
+    2 => 'Shop Info & Mandatory Logo',
+    3 => 'Selling Categories',
+    4 => 'Business & KYC Documents',
+    5 => 'Bank & Payout Details',
+    6 => 'Seller Agreement',
+];
+$nextIncompleteStep = null;
+foreach ($stepTitles as $sNum => $sTitle) {
+    if (!in_array($sNum, $completedSteps, true)) {
+        $nextIncompleteStep = $sNum;
+        break;
+    }
+}
+
 $prodLive = $pdo->prepare('SELECT COUNT(*) FROM products WHERE vendor_id = ? AND is_active = 1 AND approval_status = "approved"');
 $prodLive->execute([$vid]);
 $activeProds = (int) $prodLive->fetchColumn();
@@ -48,17 +67,72 @@ require __DIR__ . '/../includes/header.php';
 <section class="py-4">
   <div class="container-fluid px-3 px-lg-4">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
-      <div>
-        <div class="small fw-bold text-uppercase" style="color:var(--trunk-emerald);letter-spacing:.12em;">Seller Portal</div>
-        <h1 class="h3 fw-bold mb-0"><?= e($vendor['business_name']) ?></h1>
+      <div class="d-flex align-items-center gap-3">
+        <?php if (!empty($vendor['logo_url'])): ?>
+          <img src="../<?= e((string) $vendor['logo_url']) ?>" alt="Logo" class="rounded-circle border" style="width:48px;height:48px;object-fit:cover;">
+        <?php endif; ?>
+        <div>
+          <div class="small fw-bold text-uppercase" style="color:var(--trunk-emerald);letter-spacing:.12em;">Seller Portal</div>
+          <h1 class="h3 fw-bold mb-0"><?= e((string) $vendor['business_name']) ?></h1>
+        </div>
       </div>
       <div class="d-flex flex-wrap gap-2">
-        <a href="products.php" class="btn btn-trunk btn-sm">+ Add Product</a>
-        <a href="products-bulk.php" class="btn btn-trunk-outline btn-sm"><i class="bi bi-filetype-csv me-1"></i>Bulk Upload</a>
-        <a href="../api/download-template.php" class="btn btn-trunk-outline btn-sm"><i class="bi bi-download me-1"></i>CSV Template</a>
+        <a href="product-upload.php" class="btn btn-trunk btn-sm">+ Upload Product</a>
+        <a href="product-upload.php?tab=bulk" class="btn btn-trunk-outline btn-sm"><i class="bi bi-filetype-csv me-1"></i>Bulk CSV</a>
+        <a href="products.php" class="btn btn-trunk-outline btn-sm">Catalogue</a>
         <a href="inventory.php" class="btn btn-trunk-outline btn-sm">Inventory</a>
       </div>
     </div>
+
+    <?php if (isset($_GET['pending']) || $vendor['status'] !== 'approved' || $vendor['kyc_status'] !== 'verified'): ?>
+      <div class="alert <?= $vendor['kyc_status'] === 'rejected' || $vendor['status'] === 'suspended' ? 'alert-danger' : 'alert-warning' ?> rounded-4 border-0 shadow-sm mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+          <div>
+            <?php if ($vendor['kyc_status'] === 'rejected'): ?>
+              <div class="fw-bold"><i class="bi bi-exclamation-triangle-fill me-2"></i>KYC Rejected — Action Required</div>
+              <div class="small">Reason: <?= e((string) ($vendor['status_reason'] ?: 'Please review and re-upload your KYC documents.')) ?></div>
+            <?php elseif ($vendor['status'] === 'suspended'): ?>
+              <div class="fw-bold"><i class="bi bi-slash-circle-fill me-2"></i>Account Suspended</div>
+              <div class="small">Reason: <?= e((string) ($vendor['status_reason'] ?: 'Please contact TRUNK Admin for details.')) ?></div>
+            <?php else: ?>
+              <div class="fw-bold"><i class="bi bi-hourglass-split me-2"></i>Application Under Review &amp; KYC Pending</div>
+              <div class="small">Our compliance team is reviewing your shop profile and KYC documents. You will be notified once approved.</div>
+            <?php endif; ?>
+          </div>
+          <?php if ($nextIncompleteStep !== null): ?>
+            <a href="onboarding.php?step=<?= $nextIncompleteStep ?>" class="btn btn-sm btn-dark rounded-pill px-3">Continue Onboarding</a>
+          <?php elseif ($vendor['kyc_status'] === 'rejected'): ?>
+            <a href="onboarding.php?step=4" class="btn btn-sm btn-danger rounded-pill px-3">Update KYC Docs</a>
+          <?php endif; ?>
+        </div>
+      </div>
+    <?php endif; ?>
+
+    <?php if ($nextIncompleteStep !== null): ?>
+      <div class="bg-white border rounded-4 p-4 shadow-sm mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+          <div>
+            <h2 class="h6 fw-bold mb-0">Onboarding Checklist (<?= count($completedSteps) ?>/6 Completed)</h2>
+            <div class="small text-muted">Finish all steps to submit your store for verification.</div>
+          </div>
+          <a href="onboarding.php?step=<?= $nextIncompleteStep ?>" class="btn btn-trunk btn-sm">Resume Step <?= $nextIncompleteStep ?> &rarr;</a>
+        </div>
+        <div class="row g-2">
+          <?php foreach ($stepTitles as $sNum => $sTitle):
+            $done = in_array($sNum, $completedSteps, true);
+          ?>
+            <div class="col-md-4 col-lg-2">
+              <a href="<?= $sNum >= 2 ? 'onboarding.php?step=' . $sNum : '#' ?>" class="text-decoration-none">
+                <div class="border rounded-3 p-2 small <?= $done ? 'bg-success bg-opacity-10 border-success-subtle text-success' : 'bg-light text-muted' ?>">
+                  <i class="bi <?= $done ? 'bi-check-circle-fill' : 'bi-circle' ?> me-1"></i>
+                  <span class="fw-semibold"><?= $sNum ?>. <?= e($sTitle) ?></span>
+                </div>
+              </a>
+            </div>
+          <?php endforeach; ?>
+        </div>
+      </div>
+    <?php endif; ?>
 
     <div class="row g-3 mb-4">
       <div class="col-6 col-lg-3"><div class="bg-white border rounded-4 p-3 shadow-sm"><div class="small text-muted">Pending Balance</div><div class="fs-4 fw-bold" style="color:var(--trunk-blue);"><?= money($vendor['pending_balance']) ?></div></div></div>

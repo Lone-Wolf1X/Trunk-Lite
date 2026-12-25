@@ -1,4 +1,6 @@
-# Trunk Lite — E-Commerce Platform (Web + REST API v1 + Flutter)
+# Trunk — Made in Nepal 🇳🇵 (E-Commerce Platform: Web + REST API v1 + Flutter)
+
+> **Trunk E-Commerce Platform · Developed & Managed by [NextGen Innovations](https://nextgeninnovations.com.np/)** — Built and operated in Nepal.
 
 ## Directory Structure
 

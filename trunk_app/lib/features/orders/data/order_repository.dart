@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/api_client.dart';
 import 'order_models.dart';
@@ -36,14 +37,58 @@ class OrderRepository {
     return OrderListResponse.fromJson(res.data as Map<String, dynamic>);
   }
 
+  Future<PaymentConfigResponse> getPaymentMethods() async {
+    final res = await _client.get(ApiEndpoints.paymentMethods);
+    return PaymentConfigResponse.fromJson(res.data as Map<String, dynamic>);
+  }
+
   Future<Order> getOrderDetail(int orderId) async {
     final res = await _client.get(ApiEndpoints.orderDetail(orderId));
     final root = res.data as Map<String, dynamic>;
     final data = (root['data'] as Map<String, dynamic>?) ?? root;
-    return Order.fromJson(
+    final orderMap = Map<String, dynamic>.from(
       (data['order'] as Map<String, dynamic>?) ?? const <String, dynamic>{},
+    );
+    if (orderMap['tracking_events'] == null && data['tracking_events'] != null) {
+      orderMap['tracking_events'] = data['tracking_events'];
+    }
+    if (orderMap['status_history'] == null && data['status_history'] != null) {
+      orderMap['status_history'] = data['status_history'];
+    }
+    if (orderMap['payments'] == null && data['payments'] != null) {
+      orderMap['payments'] = data['payments'];
+    }
+    return Order.fromJson(
+      orderMap,
       data['items'] as List<dynamic>?,
     );
+  }
+
+  Future<Map<String, dynamic>> uploadOrderProof({
+    required int orderId,
+    required int methodId,
+    required String methodCode,
+    required String methodLabel,
+    required String txnRef,
+    required String imagePath,
+  }) async {
+    final res = await _client.postMultipart(
+      ApiEndpoints.orderProof(orderId),
+      fields: {
+        'method_id': methodId.toString(),
+        'method': methodCode,
+        'method_label': methodLabel,
+        'txn_ref': txnRef.trim(),
+      },
+      files: [
+        MapEntry(
+          'proof_image',
+          await MultipartFile.fromFile(imagePath),
+        ),
+      ],
+    );
+    final root = res.data as Map<String, dynamic>;
+    return (root['data'] as Map<String, dynamic>?) ?? root;
   }
 
   Future<void> cancelOrder(int orderId) async {

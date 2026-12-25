@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__, 3) . '/includes/product_helpers.php';
 require_once dirname(__DIR__, 3) . '/includes/campaign_helpers.php';
+require_once dirname(__DIR__, 3) . '/includes/order_flow_helper.php';
+require_once dirname(__DIR__, 3) . '/includes/payment_methods_helper.php';
 
 class OrderController
 {
@@ -90,6 +92,7 @@ class OrderController
         $resolvedItems = [];
         $subtotal = 0.0;
         $stockLines = [];
+        $anyPayFirstOnly = false;
 
         $prodStmt = $this->pdo->prepare(
             "SELECT p.*, c.commission_pct
@@ -116,6 +119,9 @@ class OrderController
             }
 
             attach_campaign_deal($prod);
+            if (($prod['payment_mode'] ?? '') === 'pay_first') {
+                $anyPayFirstOnly = true;
+            }
             $unitPrice = effective_price($prod, $qty);
             $lineTotal = round($unitPrice * $qty, 2);
             $commPct = (float)($prod['commission_pct'] ?? 10.0);
@@ -137,11 +143,22 @@ class OrderController
             ];
         }
 
+        require_once __DIR__ . '/../../../includes/delivery_helpers.php';
         $subtotal = round($subtotal, 2);
-        $deliveryFee = $subtotal >= 2000.0 ? 0.0 : 100.0;
+        $quote = calculate_delivery_quote($this->pdo, $subtotal, $province, $city, $city);
+        if (!$quote['deliverable']) {
+            json_error((string) $quote['reason'], 422);
+        }
+        $deliveryFee = (float) $quote['fee'];
         $total = round($subtotal + $deliveryFee, 2);
 
         $paymentType = $paymentMode === 'cod' ? 'cod' : 'pay_first';
+        $codEnabledGlobal = function_exists('setting') ? (setting('cod_enabled', '0') === '1') : false;
+        if ($paymentType === 'cod' && (!$codEnabledGlobal || $anyPayFirstOnly)) {
+            json_error('Cash on Delivery is currently unavailable for your selection. Please choose Prepayment.', 422, [
+                'payment_mode' => 'Cash on Delivery is currently disabled.',
+            ]);
+        }
         $paymentStatus = $paymentType === 'cod' ? 'cod_pending' : 'awaiting_proof';
         $shipAddress = trim($addressLine1 . ($province !== '' ? ', ' . $province : ''));
 
@@ -244,11 +261,35 @@ class OrderController
             }
 
             $this->pdo->commit();
+            if ($customerId !== null && $customerId > 0 && is_file(dirname(__DIR__, 3) . '/includes/pricing_helpers.php')) {
+                require_once dirname(__DIR__, 3) . '/includes/pricing_helpers.php';
+                if (function_exists('update_customer_loyalty')) {
+                    @update_customer_loyalty($this->pdo, $customerId, $total);
+                }
+            }
         } catch (Throwable $e) {
             if ($this->pdo->inTransaction()) {
                 $this->pdo->rollBack();
             }
             throw $e;
+        }
+
+        $notifiedSellers = [];
+        foreach ($resolvedItems as $ri) {
+            $vid = $ri['product']['vendor_id'] ?? null;
+            if ($vid !== null && !isset($notifiedSellers[(int)$vid])) {
+                $notifiedSellers[(int)$vid] = true;
+                $this->pdo->prepare(
+                    "INSERT INTO notifications (user_id, role, type, title, body, link)
+                     VALUES (?, 'seller', 'order_status', 'New Order Received', ?, ?)"
+                )->execute([(int)$vid, "Order {$orderNo} placed.", "/seller/orders/{$orderId}"]);
+                send_fcm_to_user($this->pdo, (int)$vid, 'seller', 'New Order', "Order #{$orderNo} placed", [
+                    'type'     => 'order_status',
+                    'order_id' => (string)$orderId,
+                    'order_no' => $orderNo,
+                    'link'     => "/seller/orders/{$orderId}",
+                ]);
+            }
         }
 
         json_response([
@@ -356,10 +397,103 @@ class OrderController
         }
         unset($it);
 
+        $trackingEvents = get_tracking_events($this->pdo, $orderId);
+        $histStmt = $this->pdo->prepare(
+            'SELECT id, old_status, new_status, changed_by, changed_by_role, reason, created_at
+             FROM order_status_history WHERE order_id = ? ORDER BY created_at ASC, id ASC'
+        );
+        $histStmt->execute([$orderId]);
+        $statusHistory = $histStmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $payStmt = $this->pdo->prepare(
+            "SELECT payment_id, method_id, method, COALESCE(method_label, method) AS method_label,
+                    amount_npr, txn_ref, proof_path, status, rejection_reason, verified_at, created_at
+             FROM payments
+             WHERE order_id = ?
+             ORDER BY created_at DESC, payment_id DESC"
+        );
+        $payStmt->execute([$orderId]);
+        $payments = $payStmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($payments as &$payRow) {
+            $payRow['payment_id'] = (int) $payRow['payment_id'];
+            $payRow['method_id'] = $payRow['method_id'] !== null ? (int) $payRow['method_id'] : null;
+            $payRow['amount_npr'] = (float) $payRow['amount_npr'];
+            $payRow['proof_url'] = !empty($payRow['proof_path']) ? image_full_url((string) $payRow['proof_path']) : null;
+        }
+        unset($payRow);
+
         json_success('Order fetched.', [
-            'order' => $order,
-            'items' => $items,
+            'order'           => $order,
+            'items'           => $items,
+            'payments'        => $payments,
+            'tracking_events' => $trackingEvents,
+            'status_history'  => $statusHistory,
         ]);
+    }
+
+    public function paymentMethods(): void
+    {
+        $codEnabled = function_exists('setting') ? (setting('cod_enabled', '0') === '1') : false;
+        $rows = get_payment_methods($this->pdo, true);
+        $methods = array_map(static function (array $m): array {
+            $qr = trim((string) ($m['qr_image_path'] ?? ''));
+            return [
+                'method_id'      => (int) $m['method_id'],
+                'type'           => (string) ($m['type'] ?? 'wallet'),
+                'code'           => (string) ($m['code'] ?? 'bank_qr'),
+                'title'          => (string) ($m['title'] ?? ''),
+                'account_name'   => (string) ($m['account_name'] ?? ''),
+                'account_number' => (string) ($m['account_number'] ?? ''),
+                'branch_name'    => !empty($m['branch_name']) ? (string) $m['branch_name'] : null,
+                'qr_image_url'   => $qr !== '' ? image_full_url($qr) : null,
+                'instructions'   => !empty($m['instructions']) ? (string) $m['instructions'] : null,
+            ];
+        }, $rows);
+
+        json_success('Payment methods loaded.', [
+            'cod_enabled' => $codEnabled,
+            'methods'     => $methods,
+        ]);
+    }
+
+    public function uploadProof(int $orderId): void
+    {
+        require_api_auth('customer');
+        $customerId = (int) get_current_user_id();
+
+        $stmt = $this->pdo->prepare('SELECT * FROM orders WHERE order_id = ? AND customer_id = ? LIMIT 1');
+        $stmt->execute([$orderId, $customerId]);
+        $order = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$order) {
+            json_error('Order not found.', 404);
+        }
+        if (($order['payment_type'] ?? '') === 'cod') {
+            json_error('Cash on Delivery orders do not require prepayment proof.', 400);
+        }
+
+        $res = submit_order_payment_proof(
+            $this->pdo,
+            $order,
+            [
+                'method_id'    => (int) ($_POST['method_id'] ?? 0),
+                'method'       => (string) ($_POST['method'] ?? 'bank_qr'),
+                'method_label' => (string) ($_POST['method_label'] ?? ''),
+                'txn_ref'      => (string) ($_POST['txn_ref'] ?? $_POST['transaction_ref'] ?? ''),
+            ],
+            $_FILES['proof_image'] ?? $_FILES['proof'] ?? [],
+            true
+        );
+
+        if (empty($res['ok'])) {
+            json_error((string) ($res['message'] ?? 'Failed to upload payment proof.'), (int) ($res['status'] ?? 422));
+        }
+
+        json_success((string) $res['message'], [
+            'payment_status' => (string) $res['payment_status'],
+            'txn_ref'        => (string) $res['txn_ref'],
+            'method_label'   => (string) $res['method_label'],
+            'proof_url'      => !empty($res['proof_path']) ? image_full_url((string) $res['proof_path']) : null,
+        ], 201);
     }
 
     public function cancel(int $orderId): void
@@ -417,6 +551,12 @@ class OrderController
                 ->execute([$orderId]);
 
             $this->pdo->commit();
+            if ($customerId !== null && $customerId > 0 && is_file(dirname(__DIR__, 3) . '/includes/pricing_helpers.php')) {
+                require_once dirname(__DIR__, 3) . '/includes/pricing_helpers.php';
+                if (function_exists('update_customer_loyalty')) {
+                    @update_customer_loyalty($this->pdo, $customerId, $total);
+                }
+            }
         } catch (Throwable $e) {
             if ($this->pdo->inTransaction()) {
                 $this->pdo->rollBack();
@@ -463,15 +603,26 @@ class OrderController
         $itemsStmt = $this->pdo->prepare('SELECT product_name, quantity, unit_price_npr, line_total_npr FROM order_items WHERE order_id = ?');
         $itemsStmt->execute([(int)$order['order_id']]);
 
+        $trackingEvents = get_tracking_events($this->pdo, (int)$order['order_id']);
+        $histStmt = $this->pdo->prepare(
+            'SELECT id, old_status, new_status, changed_by, changed_by_role, reason, created_at
+             FROM order_status_history WHERE order_id = ? ORDER BY created_at ASC, id ASC'
+        );
+        $histStmt->execute([(int)$order['order_id']]);
+
         json_success('Order tracking fetched.', [
-            'order_no'       => $order['order_number'],
-            'order_status'   => $order['order_status'],
-            'payment_status' => $order['payment_status'],
-            'courier_name'   => $order['courier_name'],
-            'tracking_code'  => $order['tracking_code'],
-            'tracking_url'   => $order['tracking_url'],
-            'timeline'       => $logsStmt->fetchAll(PDO::FETCH_ASSOC),
-            'items'          => $itemsStmt->fetchAll(PDO::FETCH_ASSOC),
+            'order_no'          => $order['order_number'],
+            'order_status'      => $order['order_status'],
+            'payment_status'    => $order['payment_status'],
+            'courier_name'      => $order['courier_name'],
+            'tracking_code'     => $order['tracking_code'],
+            'tracking_url'      => $order['tracking_url'],
+            'tracking_type'     => $order['tracking_type'],
+            'delivery_estimate' => $order['delivery_estimate'],
+            'tracking_events'   => $trackingEvents,
+            'status_history'    => $histStmt->fetchAll(PDO::FETCH_ASSOC),
+            'timeline'          => $logsStmt->fetchAll(PDO::FETCH_ASSOC),
+            'items'             => $itemsStmt->fetchAll(PDO::FETCH_ASSOC),
         ]);
     }
 }

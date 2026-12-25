@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_sizes.dart';
 
@@ -42,7 +43,12 @@ class AppButton extends StatelessWidget {
             ],
           );
 
-    final effectiveOnPressed = isLoading ? null : onPressed;
+    final VoidCallback? effectiveOnPressed = isLoading || onPressed == null
+        ? null
+        : () {
+            HapticFeedback.lightImpact();
+            onPressed!();
+          };
 
     Widget button;
     switch (variant) {

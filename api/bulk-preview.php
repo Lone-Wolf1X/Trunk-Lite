@@ -41,6 +41,7 @@ $headerMap = detect_csv_headers($firstRow);
 $pdo = db();
 $vid = (int) $_SESSION['vendor_id'];
 $allowed = get_vendor_allowed_categories($pdo, $vid);
+$taxInfo = resolve_seller_tax($pdo, $vid, '');
 $catBySlug = [];
 foreach ($allowed as $ac) {
     $catBySlug[$ac['slug']] = $ac;
@@ -61,7 +62,7 @@ while (($raw = fgetcsv($fh)) !== false) {
         $data[$col] = trim((string) ($raw[$idx] ?? ''));
     }
 
-    $errors = validate_bulk_row($data, $allowed, $pdo);
+    $errors = validate_bulk_row($data, $allowed, $pdo, (bool) $taxInfo['is_vat_registered']);
     $catInfo = $catBySlug[$data['category_slug'] ?? ''] ?? [];
     $suggestions = get_upload_suggestions($data, $catInfo);
     $isValid = count($errors) === 0;

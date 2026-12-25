@@ -53,6 +53,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (!mounted) return;
       final auth = context.read<AuthProvider>();
       final cart = context.read<CartProvider>();
+      final ordersProv = context.read<OrdersProvider>();
+      final payCfg = await ordersProv.loadPaymentMethods(force: true);
+      if (mounted && payCfg != null && !payCfg.codEnabled && _paymentMode == 'cod') {
+        setState(() => _paymentMode = 'pay_first');
+      }
+      if (!mounted) return;
       if (auth.isAuthenticated) {
         if (cart.cart == null) await cart.loadCart();
         if (!mounted) return;
@@ -113,6 +119,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
 
     final ordersProvider = context.read<OrdersProvider>();
+    final codAllowed = ordersProvider.paymentConfig?.codEnabled ?? true;
+    final chosenMode = (!codAllowed && _paymentMode == 'cod') ? 'pay_first' : _paymentMode;
     final (order, err) = await ordersProvider.placeOrder(
       items: items,
       shipping: {
@@ -124,7 +132,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         'city': _cityCtrl.text.trim(),
         'province': _province,
       },
-      paymentMode: _paymentMode,
+      paymentMode: chosenMode,
       notes: _notesCtrl.text.trim(),
       saveAddress: _saveAddress,
     );
@@ -137,7 +145,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
     cartProvider.resetLocal();
     context.go(
-      '/order-success?orderId=${order.orderId}&orderNo=${Uri.encodeComponent(order.orderNo)}&total=${order.totalNpr}',
+      '/order-success?orderId=${order.orderId}&orderNo=${Uri.encodeComponent(order.orderNo)}&total=${order.totalNpr}&paymentType=${Uri.encodeComponent(order.paymentMode)}',
     );
   }
 
@@ -145,7 +153,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Widget build(BuildContext context) {
     final cart = context.watch<CartProvider>().cart;
     final addresses = context.watch<ProfileProvider>().addresses;
-    final isPlacing = context.watch<OrdersProvider>().isPlacingOrder;
+    final ordersProv = context.watch<OrdersProvider>();
+    final isPlacing = ordersProv.isPlacingOrder;
+    final payCfg = ordersProv.paymentConfig;
+    final codAllowed = payCfg?.codEnabled ?? true;
+    final effectivePaymentMode = (!codAllowed && _paymentMode == 'cod') ? 'pay_first' : _paymentMode;
     final isAuth = context.watch<AuthProvider>().isAuthenticated;
 
     if (cart == null || cart.items.isEmpty) {
@@ -244,23 +256,24 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 ),
               const SizedBox(height: AppSizes.lg),
               const Text('Payment Method', style: TextStyle(fontSize: AppSizes.fontLg, fontWeight: FontWeight.w700)),
-              RadioListTile<String>(
-                contentPadding: EdgeInsets.zero,
-                value: 'cod',
-                groupValue: _paymentMode,
-                title: const Text('Cash on Delivery (COD)'),
-                subtitle: const Text('Pay in cash when your order arrives'),
-                onChanged: (v) => setState(() => _paymentMode = v ?? 'cod'),
-              ),
+              if (codAllowed)
+                RadioListTile<String>(
+                  contentPadding: EdgeInsets.zero,
+                  value: 'cod',
+                  groupValue: effectivePaymentMode,
+                  title: const Text('Cash on Delivery (COD)'),
+                  subtitle: const Text('Pay in cash when your order arrives'),
+                  onChanged: (v) => setState(() => _paymentMode = v ?? 'cod'),
+                ),
               RadioListTile<String>(
                 contentPadding: EdgeInsets.zero,
                 value: 'pay_first',
-                groupValue: _paymentMode,
-                title: const Text('Pay First (Manual QR / Bank Transfer)'),
-                subtitle: const Text('Pay via QR/bank and upload voucher proof'),
+                groupValue: effectivePaymentMode,
+                title: const Text('Pay First (Wallet / Bank QR)'),
+                subtitle: const Text('Pay via eSewa, Khalti, or Bank QR and upload screenshot + Txn ID'),
                 onChanged: (v) => setState(() => _paymentMode = v ?? 'pay_first'),
               ),
-              if (_paymentMode == 'pay_first')
+              if (effectivePaymentMode == 'pay_first')
                 Container(
                   padding: const EdgeInsets.all(AppSizes.md),
                   margin: const EdgeInsets.only(bottom: AppSizes.md),
@@ -268,9 +281,21 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     color: AppColors.warningLight,
                     borderRadius: BorderRadius.circular(AppSizes.radiusSm),
                   ),
-                  child: const Text(
-                    'After placing order, you can share or upload your payment proof for verification.',
-                    style: TextStyle(fontSize: AppSizes.fontXs),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'After placing your order, you can view active Wallet/Bank QR codes, copy numbers or save QR, and upload your payment screenshot & transaction ID.',
+                        style: TextStyle(fontSize: AppSizes.fontXs),
+                      ),
+                      if (payCfg != null && payCfg.methods.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'Accepted accounts: ${payCfg.methods.map((m) => m.title).join(', ')}',
+                          style: const TextStyle(fontSize: AppSizes.fontXs, fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               AppTextField(

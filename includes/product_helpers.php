@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/helpers.php';
 require_once __DIR__ . '/campaign_helpers.php';
+require_once __DIR__ . '/pricing_helpers.php';
 
 function get_categories(): array
 {
@@ -22,7 +23,7 @@ function get_active_banners(string $position = 'hero'): array
         );
         $stmt->execute([$position, $today, $today]);
         return $stmt->fetchAll();
-    } catch (Throwable) {
+    } catch (Throwable $e) {
         return [];
     }
 }
@@ -157,7 +158,7 @@ function search_products_paginated(array $opts = []): array
 function get_product_by_slug(string $slug): ?array
 {
     $stmt = db()->prepare(
-        'SELECT p.*, c.name AS category_name, c.slug AS category_slug, v.business_name AS vendor_name
+        'SELECT p.*, c.name AS category_name, c.slug AS category_slug, v.business_name AS vendor_name, v.phone AS vendor_phone, v.pan_no AS vendor_pan, v.vat_no AS vendor_vat
          FROM products p
          JOIN categories c ON p.category_id = c.category_id
          LEFT JOIN vendors v ON p.vendor_id = v.vendor_id
@@ -171,10 +172,13 @@ function get_product_by_slug(string $slug): ?array
     }
 
     $imgStmt = db()->prepare(
-        'SELECT image_path FROM product_images WHERE product_id = ? ORDER BY sort_order ASC, image_id ASC'
+        'SELECT COALESCE(NULLIF(image_path, ""), image_webp, thumb_url) AS img
+         FROM product_images
+         WHERE product_id = ?
+         ORDER BY is_primary DESC, sort_order ASC, image_id ASC'
     );
     $imgStmt->execute([(int) $product['product_id']]);
-    $images = $imgStmt->fetchAll(PDO::FETCH_COLUMN);
+    $images = array_values(array_filter(array_unique($imgStmt->fetchAll(PDO::FETCH_COLUMN))));
     $product['images'] = $images ?: ['assets/images/banner.png'];
 
     $product['hamper_items'] = [];
@@ -256,6 +260,10 @@ function deduct_order_stock(PDO $pdo, array $lines): void
         if ($decStmt->rowCount() === 0) {
             throw new RuntimeException('Insufficient stock for: ' . $p['name']);
         }
+        if (is_file(__DIR__ . '/inventory_helpers.php')) {
+            require_once __DIR__ . '/inventory_helpers.php';
+            check_and_trigger_inventory_alerts($pdo, (int) $p['product_id']);
+        }
     }
 }
 
@@ -286,6 +294,10 @@ function restore_order_stock(PDO $pdo, int $orderId): void
             }
         }
         $incStmt->execute([$qty, (int) $it['product_id']]);
+        if (is_file(__DIR__ . '/inventory_helpers.php')) {
+            require_once __DIR__ . '/inventory_helpers.php';
+            check_and_trigger_inventory_alerts($pdo, (int) $it['product_id']);
+        }
     }
 }
 
@@ -312,10 +324,18 @@ function credit_order_seller_earnings(PDO $pdo, int $orderId): void
 
 function product_image_url(?string $path): string
 {
-    if (!$path || $path === 'assets/placeholder.svg') {
+    $p = trim((string) $path);
+    if ($p === '' || $p === 'assets/placeholder.svg') {
         return 'assets/images/banner.png';
     }
-    return $path;
+    if (preg_match('#^https?://#i', $p)) {
+        return $p;
+    }
+    $clean = ltrim($p, '/');
+    if (!is_file(dirname(__DIR__) . '/' . $clean)) {
+        return 'assets/images/banner.png';
+    }
+    return $clean;
 }
 
 function payment_badge_html(string $mode): string
@@ -350,19 +370,20 @@ function attach_campaign_deal(array &$product): void
 
 function effective_price(array $p, int $qty = 1): float
 {
-    // 1. Active Campaign Deal
+    $customerId = !empty($_SESSION['customer_id']) ? (int) $_SESSION['customer_id'] : null;
+    if (function_exists('get_effective_price')) {
+        return get_effective_price(db(), $p, $qty, $customerId);
+    }
+
+    // Fallback if pricing_helpers.php is unavailable
     if (!empty($p['deal_price_npr']) && !empty($p['deal_ends_at']) && strtotime((string) $p['deal_ends_at']) > time()) {
         return (float) $p['deal_price_npr'];
     }
-
-    // 2. Wholesale tier (qty >= MOQ)
     $wsPrice = isset($p['wholesale_price_npr']) ? (float) $p['wholesale_price_npr'] : 0.0;
     $wsMoq = max(1, (int) ($p['wholesale_min_qty'] ?? 10));
     if (!empty($p['is_wholesale']) && $wsPrice > 0 && $qty >= $wsMoq) {
         return $wsPrice;
     }
-
-    // 3. Product offer price
     $price = (float) ($p['price_npr'] ?? 0);
     $offer = isset($p['offer_price_npr']) ? (float) $p['offer_price_npr'] : 0.0;
     if ($offer > 0 && $offer < $price) {
@@ -381,49 +402,29 @@ function render_product_card(array $p): string
     attach_campaign_deal($p);
     $url = 'product.php?slug=' . rawurlencode((string) $p['slug']);
     $img = product_image_url($p['primary_image'] ?? null);
-    $badge = payment_badge_html((string) ($p['payment_mode'] ?? 'pay_first'));
     $stock = (int) ($p['stock_qty'] ?? 0);
     $effPrice = effective_price($p);
     $mrp = isset($p['mrp_npr']) ? (float) $p['mrp_npr'] : (float) $p['price_npr'];
     $discountPct = ($mrp > $effPrice && $mrp > 0) ? (int) round((($mrp - $effPrice) / $mrp) * 100) : 0;
     $hasDeal = !empty($p['deal_price_npr']) && !empty($p['deal_ends_at']) && strtotime((string) $p['deal_ends_at']) > time();
 
-    $html = '<article class="product-card h-100">';
+    $html = '<article class="product-card trunk-card-clean h-100">';
     $html .= '<a href="' . e($url) . '" class="img-wrap d-block">';
-    $html .= '<img src="' . e($img) . '" alt="' . e($p['name']) . '" loading="lazy">';
+    $html .= '<img src="' . e($img) . '" alt="' . e($p['name']) . '" loading="lazy" onerror="this.onerror=null;this.src=\'assets/images/banner.png\';">';
     if ($hasDeal) {
         $cColor = e($p['campaign_color'] ?? '#2E8B57');
-        $html .= '<span class="position-absolute top-0 start-0 m-2 badge rounded-pill" style="background:' . $cColor . ';">&#128293; ' . e($p['campaign_name'] ?? 'Deal') . '</span>';
+        $html .= '<span class="position-absolute top-0 start-0 m-2 badge rounded-pill" style="background:' . $cColor . ';font-weight:600;">' . e($p['campaign_name'] ?? 'Deal') . '</span>';
     } elseif ($discountPct > 0) {
-        $html .= '<span class="position-absolute top-0 start-0 m-2 badge bg-danger rounded-pill">' . $discountPct . '% OFF</span>';
-    }
-    if (!empty($p['is_wholesale']) && !empty($p['wholesale_price_npr'])) {
-        $html .= '<span class="position-absolute top-0 end-0 m-2 badge bg-primary rounded-pill">Wholesale ' . (int) ($p['wholesale_min_qty'] ?? 10) . '+</span>';
-    } elseif ($hasDeal && $discountPct > 0) {
-        $html .= '<span class="position-absolute top-0 end-0 m-2 badge bg-danger rounded-pill">-' . $discountPct . '%</span>';
-    } elseif (!empty($p['deal_tag'])) {
-        $html .= '<span class="position-absolute top-0 end-0 m-2 badge bg-success rounded-pill text-uppercase">' . e(str_replace('_', ' ', $p['deal_tag'])) . '</span>';
+        $html .= '<span class="position-absolute top-0 start-0 m-2 badge bg-dark bg-opacity-75 rounded-pill" style="font-weight:600;">-' . $discountPct . '%</span>';
     }
     $html .= '</a>';
     $html .= '<div class="p-3 d-flex flex-column flex-grow-1">';
-    $html .= '<div class="d-flex justify-content-between align-items-center mb-1 gap-1">';
-    $html .= '<span class="small text-uppercase fw-semibold" style="font-size:.7rem;color:var(--trunk-emerald);">' . e($p['category_name'] ?? 'TRUNK') . '</span>';
-    $html .= $badge;
-    $html .= '</div>';
-    $html .= '<h3 class="h6 fw-bold mb-1"><a href="' . e($url) . '" class="text-decoration-none text-dark">' . e($p['name']) . '</a></h3>';
-    $revCnt = (int) ($p['review_count'] ?? 0);
-    if ($revCnt > 0) {
-        $avg = (float) ($p['avg_rating'] ?? 0);
-        $html .= '<div class="text-warning small mb-1">';
-        for ($i = 1; $i <= 5; $i++) {
-            $html .= '<i class="bi bi-star' . ($i <= round($avg) ? '-fill' : '') . '"></i>';
-        }
-        $html .= ' <span class="text-muted">(' . $revCnt . ')</span></div>';
-    }
-    $html .= '<div class="mt-auto d-flex align-items-center justify-content-between gap-2 pt-2">';
-    $html .= '<div><span class="fw-bold" style="color:var(--trunk-blue);">' . money($effPrice) . '</span>';
+    $html .= '<div class="small text-muted mb-1 text-truncate" style="font-size:.72rem;">' . e($p['category_name'] ?? 'TRUNK') . '</div>';
+    $html .= '<h3 class="h6 fw-semibold mb-2 trunk-title-clamp"><a href="' . e($url) . '" class="text-decoration-none text-dark">' . e($p['name']) . '</a></h3>';
+    $html .= '<div class="mt-auto d-flex align-items-center justify-content-between gap-2 pt-1">';
+    $html .= '<div><div class="fw-bold" style="color:var(--trunk-blue);font-size:.98rem;">' . money($effPrice) . '</div>';
     if ($mrp > $effPrice) {
-        $html .= ' <span class="small text-muted text-decoration-line-through" style="font-size:.75rem;">' . money($mrp) . '</span>';
+        $html .= '<div class="small text-muted text-decoration-line-through" style="font-size:.72rem;">' . money($mrp) . '</div>';
     }
     $html .= '</div>';
     if ($stock > 0 || ($p['product_type'] ?? '') === 'hamper') {
@@ -431,10 +432,10 @@ function render_product_card(array $p): string
         $html .= csrf_field();
         $html .= '<input type="hidden" name="action" value="add">';
         $html .= '<input type="hidden" name="product_id" value="' . (int) $p['product_id'] . '">';
-        $html .= '<button type="submit" class="btn btn-trunk btn-sm py-1 px-3"><i class="bi bi-bag-plus me-1"></i>Add</button>';
+        $html .= '<button type="submit" class="btn btn-trunk-icon" title="Add to Bag" aria-label="Add to Bag"><i class="bi bi-bag-plus"></i></button>';
         $html .= '</form>';
     } else {
-        $html .= '<span class="badge bg-secondary rounded-pill">Out of Stock</span>';
+        $html .= '<span class="badge bg-light text-muted border rounded-pill">Sold out</span>';
     }
     $html .= '</div></div></article>';
     return $html;

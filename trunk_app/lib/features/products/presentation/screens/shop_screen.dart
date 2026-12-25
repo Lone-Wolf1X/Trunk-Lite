@@ -5,6 +5,8 @@ import '../../../../core/constants/app_sizes.dart';
 import '../../../../shared/widgets/empty_state.dart';
 import '../../../../shared/widgets/error_state.dart';
 import '../../../../shared/widgets/loading_indicator.dart';
+import '../../../home/data/home_models.dart';
+import '../../../home/presentation/providers/home_provider.dart';
 import '../../../home/presentation/widgets/product_card.dart';
 import '../providers/products_provider.dart';
 import '../widgets/product_filter_sheet.dart';
@@ -115,13 +117,54 @@ class _ShopScreenState extends State<ShopScreen> {
           ),
         ],
       ),
-      body: Consumer<ProductsProvider>(
-        builder: (context, provider, _) {
+      body: Consumer2<ProductsProvider, HomeProvider>(
+        builder: (context, provider, homeProv, _) {
           final st = provider.state;
           final f = st.filter;
 
+          Category? parentCat;
+          if (f.category != null && f.category!.isNotEmpty) {
+            for (final c in homeProv.state.categories) {
+              if (c.slug == f.category && c.children.isNotEmpty) {
+                parentCat = c;
+                break;
+              }
+              if (c.children.any((sub) => sub.slug == f.category)) {
+                parentCat = c;
+                break;
+              }
+            }
+          }
+
           return Column(
             children: [
+              if (parentCat != null && parentCat.children.isNotEmpty)
+                SizedBox(
+                  height: 46,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: AppSizes.lg, vertical: 4),
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(right: AppSizes.xs),
+                        child: ChoiceChip(
+                          label: Text('All ${parentCat.name}'),
+                          selected: f.category == parentCat.slug,
+                          onSelected: (_) => provider.applyFilters(f.copyWith(category: parentCat!.slug)),
+                        ),
+                      ),
+                      for (final sub in parentCat.children)
+                        Padding(
+                          padding: const EdgeInsets.only(right: AppSizes.xs),
+                          child: ChoiceChip(
+                            label: Text(sub.name),
+                            selected: f.category == sub.slug,
+                            onSelected: (_) => provider.applyFilters(f.copyWith(category: sub.slug)),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               if (f.hasActiveFilters)
                 SizedBox(
                   height: 44,

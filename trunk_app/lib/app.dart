@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'core/constants/app_strings.dart';
+import 'core/notifications/push_service.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/theme_provider.dart';
 import 'features/auth/presentation/providers/auth_provider.dart';
 
 class TrunkApp extends StatefulWidget {
@@ -19,11 +21,13 @@ class _TrunkAppState extends State<TrunkApp> {
   @override
   Widget build(BuildContext context) {
     final authProvider = context.read<AuthProvider>();
+    final themeProvider = context.watch<ThemeProvider?>();
     _router ??= AppRouter.createRouter(authProvider);
+    PushService.instance.onNavigate = (link) => _router?.push(link);
 
     return MaterialApp.router(
       title: AppStrings.appName,
-      theme: AppTheme.light(),
+      theme: AppTheme.light(themeProvider?.mode ?? SeasonalThemeMode.classic),
       routerConfig: _router,
       debugShowCheckedModeBanner: false,
     );

@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_sizes.dart';
+import '../../../../core/services/app_update_service.dart';
+import '../../../../core/theme/theme_provider.dart';
 import '../../../../core/utils/helpers.dart';
 import '../../../../shared/widgets/loading_indicator.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
@@ -19,14 +22,61 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
+  AppVersionInfo _installedVersion = const AppVersionInfo(versionCode: 1, versionName: '1.0.0');
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      context.read<ProfileProvider>().loadProfile();
+      final ver = await AppUpdateService.instance.getInstalledVersion();
       if (mounted) {
-        context.read<ProfileProvider>().loadProfile();
+        setState(() => _installedVersion = ver);
       }
     });
+  }
+
+  void _showThemePicker(BuildContext context) {
+    final themeProv = context.read<ThemeProvider>();
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(AppSizes.lg, 0, AppSizes.lg, AppSizes.lg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('App Theme', style: TextStyle(fontSize: AppSizes.fontLg, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              const Text('Pick a light seasonal accent for Trunk.', style: TextStyle(fontSize: AppSizes.fontXs, color: AppColors.textSecondary)),
+              const SizedBox(height: AppSizes.md),
+              ...SeasonalThemeMode.values.map((m) {
+                final selected = themeProv.mode == m;
+                final label = m == SeasonalThemeMode.valentine
+                    ? 'Valentine Rose'
+                    : (m == SeasonalThemeMode.newYear ? 'New Year Gold & Teal' : 'TRUNK Classic');
+                final icon = m == SeasonalThemeMode.valentine
+                    ? Icons.favorite_rounded
+                    : (m == SeasonalThemeMode.newYear ? Icons.auto_awesome_rounded : Icons.palette_outlined);
+                return ListTile(
+                  leading: Icon(icon, color: Theme.of(ctx).colorScheme.primary),
+                  title: Text(label, style: TextStyle(fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
+                  trailing: selected ? Icon(Icons.check_circle_rounded, color: Theme.of(ctx).colorScheme.primary) : null,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    themeProv.setMode(m);
+                    Navigator.of(ctx).pop();
+                  },
+                );
+              }),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _logout() async {
@@ -128,6 +178,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.push('/profile/change-password'),
               ),
+              ListTile(
+                leading: const Icon(Icons.palette_outlined),
+                title: const Text('Seasonal Theme'),
+                subtitle: Text(context.watch<ThemeProvider>().modeLabel),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _showThemePicker(context),
+              ),
+              ListTile(
+                leading: const Icon(Icons.system_update_outlined),
+                title: const Text('Check for App Updates'),
+                subtitle: Text('Installed: v${_installedVersion.versionName} (Build ${_installedVersion.versionCode})'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  AppUpdateService.instance.checkAndPromptIfNeeded(context, manual: true);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.info_outline),
+                title: const Text('About Trunk'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push('/about'),
+              ),
               const Divider(),
               ListTile(
                 leading: const Icon(Icons.logout, color: AppColors.danger),
@@ -135,8 +208,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 onTap: _logout,
               ),
               const SizedBox(height: AppSizes.xl),
-              const Center(
-                child: Text('Trunk App v1.0.0', style: TextStyle(color: AppColors.textMuted, fontSize: 12)),
+              Center(
+                child: Column(
+                  children: [
+                    Text(
+                      'Trunk App v${_installedVersion.versionName} (Build ${_installedVersion.versionCode})',
+                      style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Made in Nepal 🇳🇵 • Developed & Managed by NextGen Innovations',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                    ),
+                  ],
+                ),
               ),
             ],
           );

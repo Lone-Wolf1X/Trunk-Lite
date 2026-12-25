@@ -4,24 +4,29 @@ import 'package:flutter/foundation.dart';
 class ApiEndpoints {
   ApiEndpoints._();
 
+  static const bool _useLocal = bool.fromEnvironment('USE_LOCAL_API', defaultValue: false);
+
   static String get baseUrl {
-    if (kIsWeb) {
+    if (_useLocal) {
+      if (kIsWeb) return 'http://127.0.0.1:18900/api/v1';
+      if (Platform.isAndroid) return 'http://10.0.2.2:18900/api/v1';
       return 'http://127.0.0.1:18900/api/v1';
     }
-    if (Platform.isAndroid) {
-      return 'http://10.0.2.2:18900/api/v1';
-    }
-    return 'http://127.0.0.1:18900/api/v1';
+    return 'https://nextgeninnovations.com.np/trunk/api/v1';
   }
 
   static String get assetBaseUrl {
-    if (kIsWeb) return 'http://127.0.0.1:18900';
-    if (Platform.isAndroid) return 'http://10.0.2.2:18900';
-    return 'http://127.0.0.1:18900';
+    if (_useLocal) {
+      if (kIsWeb) return 'http://127.0.0.1:18900';
+      if (Platform.isAndroid) return 'http://10.0.2.2:18900';
+      return 'http://127.0.0.1:18900';
+    }
+    return 'https://nextgeninnovations.com.np/trunk';
   }
 
-  // Health
+  // Health & App Releases
   static const String health = '/health';
+  static const String appVersion = '/app/version';
 
   // Customer Auth
   static const String authRegister = '/auth/register';
@@ -60,10 +65,12 @@ class ApiEndpoints {
   static String cartRemove(int id) => '/cart/remove/$id';
   static const String cartClear = '/cart/clear';
 
-  // Orders
+  // Orders & Payments
+  static const String paymentMethods = '/payment-methods';
   static const String orders = '/orders';
   static const String orderCreate = '/orders';
   static String orderDetail(int id) => '/orders/$id';
+  static String orderProof(int id) => '/orders/$id/proof';
   static String orderCancel(int id) => '/orders/$id/cancel';
   static const String orderTrack = '/orders/track';
 
@@ -78,6 +85,12 @@ class ApiEndpoints {
   static const String wishlist = '/wishlist';
   static const String wishlistAdd = '/wishlist/add';
   static String wishlistRemove(int id) => '/wishlist/remove/$id';
+
+  // Notifications
+  static const String notificationsDevice = '/notifications/device';
+  static const String notifications = '/notifications';
+  static String notificationRead(int id) => '/notifications/$id/read';
+  static const String notificationsReadAll = '/notifications/read-all';
 
   // Seller
   static const String sellerDashboard = '/seller/dashboard';

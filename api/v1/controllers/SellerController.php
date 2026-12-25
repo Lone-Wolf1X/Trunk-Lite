@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__, 3) . '/includes/product_helpers.php';
 require_once dirname(__DIR__, 3) . '/includes/image_helper.php';
+require_once dirname(__DIR__, 3) . '/includes/order_flow_helper.php';
+require_once dirname(__DIR__, 3) . '/includes/bulk_validator.php';
 
 class SellerController
 {
@@ -108,6 +110,23 @@ class SellerController
         ]);
     }
 
+    public function categories(): void
+    {
+        $vid = $this->sellerId();
+        $cats = get_vendor_allowed_categories($this->pdo, $vid);
+        $tax = resolve_seller_tax($this->pdo, $vid, '');
+        json_success('Assigned categories fetched.', [
+            'categories' => $cats,
+            'tax_info' => [
+                'is_vat_registered' => $tax['is_vat_registered'],
+                'pan_no' => $tax['pan_no'],
+                'vat_no' => $tax['vat_no'],
+                'default_tax_type' => $tax['tax_type'],
+                'default_vat_rate' => $tax['vat_rate'],
+            ],
+        ]);
+    }
+
     public function products(): void
     {
         $vid = $this->sellerId();
@@ -120,7 +139,7 @@ class SellerController
 
         $where = ['p.vendor_id = :vid'];
         $params = [':vid' => $vid];
-        if (in_array($status, ['pending', 'approved', 'rejected'], true)) {
+        if (in_array($status, ['draft', 'returned', 'pending', 'approved', 'rejected'], true)) {
             $where[] = 'p.approval_status = :status';
             $params[':status'] = $status;
         }
@@ -182,6 +201,7 @@ class SellerController
             json_error('Product not found.', 404);
         }
         $prod['images'] = format_api_product_images($this->pdo, $productId);
+        $prod['pricing_tiers'] = get_product_pricing_tiers($this->pdo, $productId);
         json_success('Product fetched.', ['product' => $prod]);
     }
 
@@ -204,6 +224,14 @@ class SellerController
         $gender = in_array($genderRaw, ['men', 'women', 'unisex'], true) ? $genderRaw : 'unisex';
         $paymentRaw = (string)($in['payment_mode'] ?? 'both');
         $paymentMode = in_array($paymentRaw, ['cod', 'pay_first', 'both'], true) ? $paymentRaw : 'both';
+        $targetStatus = (($in['approval_status'] ?? $in['submit_mode'] ?? 'pending') === 'draft') ? 'draft' : 'pending';
+        $taxResolved = resolve_seller_tax($this->pdo, $vid, (string)($in['tax_type'] ?? ''));
+        if (!empty($taxResolved['error'])) {
+            json_error((string)$taxResolved['error'], 422);
+        }
+        if ($taxResolved['tax_type'] === 'vat_exclusive' && $price > 0) {
+            $price = round($price * 1.13, 2);
+        }
 
         $errors = [];
         if ($name === '') {
@@ -257,9 +285,9 @@ class SellerController
             "INSERT INTO products (
                 vendor_id, category_id, sku, name, slug, description, product_type, gender,
                 price_npr, mrp_npr, offer_price_npr, offer_start, offer_end,
-                stock_qty, payment_mode, is_active, approval_status,
+                stock_qty, payment_mode, tax_type, vat_rate, is_active, approval_status,
                 is_wholesale, wholesale_price_npr, wholesale_min_qty, deal_tag, deal_ends_at
-             ) VALUES (?, ?, ?, ?, ?, ?, 'item', ?, ?, ?, ?, ?, ?, ?, ?, 1, 'pending', ?, ?, ?, ?, ?)"
+             ) VALUES (?, ?, ?, ?, ?, ?, 'item', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)"
         )->execute([
             $vid,
             $categoryId,
@@ -275,6 +303,9 @@ class SellerController
             !empty($in['offer_end']) ? $in['offer_end'] : null,
             max(0, $stockQty),
             $paymentMode,
+            $taxResolved['tax_type'],
+            $taxResolved['vat_rate'],
+            $targetStatus,
             $isWholesale,
             $wsPrice,
             $wsMinQty,
@@ -304,17 +335,19 @@ class SellerController
             }
         }
 
-        $this->pdo->prepare(
-            "INSERT INTO notifications (role, type, title, body, link)
-             VALUES ('admin', 'product_pending', 'New seller product pending', ?, '/admin/product-review.php')"
-        )->execute(["Product '{$name}' submitted for approval."]);
+        if ($targetStatus === 'pending') {
+            $this->pdo->prepare(
+                "INSERT INTO notifications (role, type, title, body, link)
+                 VALUES ('admin', 'product_pending', 'New seller product pending', ?, '/admin/product-review.php?id=' . ?)"
+            )->execute(["Product '{$name}' submitted for approval.", $productId]);
+        }
 
         $stmt = $this->pdo->prepare('SELECT * FROM products WHERE product_id = ? LIMIT 1');
         $stmt->execute([$productId]);
 
         json_response([
             'ok'      => true,
-            'message' => 'Product submitted for approval',
+            'message' => $targetStatus === 'draft' ? 'Product saved as draft' : 'Product submitted for approval',
             'product' => $stmt->fetch(PDO::FETCH_ASSOC),
         ], 201);
     }
@@ -331,17 +364,377 @@ class SellerController
 
         $in = !empty($_POST) ? $_POST : get_json_input();
         $name = trim((string)($in['name'] ?? $existing['name']));
+        $categoryId = isset($in['category_id']) ? (int)$in['category_id'] : (int)$existing['category_id'];
+        if ($categoryId !== (int)$existing['category_id']) {
+            $vcChk = $this->pdo->prepare('SELECT 1 FROM vendor_categories WHERE vendor_id = ? AND category_id = ? LIMIT 1');
+            $vcChk->execute([$vid, $categoryId]);
+            if (!$vcChk->fetchColumn()) {
+                json_error('Category is not assigned to your seller account.', 403);
+            }
+        }
         $price = isset($in['price_npr']) ? (float)$in['price_npr'] : (float)$existing['price_npr'];
+        $mrp = array_key_exists('mrp_npr', $in) ? ($in['mrp_npr'] !== '' && $in['mrp_npr'] !== null ? (float)$in['mrp_npr'] : null) : $existing['mrp_npr'];
+        $offer = array_key_exists('offer_price_npr', $in) ? ($in['offer_price_npr'] !== '' && $in['offer_price_npr'] !== null ? (float)$in['offer_price_npr'] : null) : $existing['offer_price_npr'];
         $stockQty = isset($in['stock_qty']) ? max(0, (int)$in['stock_qty']) : (int)$existing['stock_qty'];
         $desc = array_key_exists('description', $in) ? trim((string)$in['description']) : (string)$existing['description'];
-        $newStatus = $existing['approval_status'] === 'rejected' ? 'pending' : $existing['approval_status'];
+        $taxType = (string)($in['tax_type'] ?? $existing['tax_type'] ?? 'non_vat');
+        $taxResolved = resolve_seller_tax($this->pdo, $vid, $taxType);
+        if (!empty($taxResolved['error'])) {
+            json_error((string)$taxResolved['error'], 422);
+        }
+        $requestedStatus = (string)($in['approval_status'] ?? $in['submit_mode'] ?? '');
+        if ($requestedStatus === 'draft' && in_array($existing['approval_status'], ['draft', 'returned', 'rejected'], true)) {
+            $newStatus = 'draft';
+        } elseif ($requestedStatus === 'pending' || in_array($existing['approval_status'], ['returned', 'rejected'], true)) {
+            $newStatus = 'pending';
+        } else {
+            $newStatus = $existing['approval_status'];
+        }
 
         $this->pdo->prepare(
-            'UPDATE products SET name = ?, description = ?, price_npr = ?, stock_qty = ?, approval_status = ? WHERE product_id = ? AND vendor_id = ?'
-        )->execute([$name, $desc, $price, $stockQty, $newStatus, $productId, $vid]);
+            'UPDATE products SET category_id = ?, name = ?, description = ?, price_npr = ?, mrp_npr = ?, offer_price_npr = ?, stock_qty = ?, tax_type = ?, vat_rate = ?, approval_status = ?, rejection_reason = IF(? = "pending", NULL, rejection_reason) WHERE product_id = ? AND vendor_id = ?'
+        )->execute([$categoryId, $name, $desc, $price, $mrp, $offer, $stockQty, $taxResolved['tax_type'], $taxResolved['vat_rate'], $newStatus, $newStatus, $productId, $vid]);
+
+        if ($newStatus === 'pending' && $existing['approval_status'] !== 'pending') {
+            $this->pdo->prepare(
+                "INSERT INTO notifications (role, type, title, body, link)
+                 VALUES ('admin', 'product_pending', 'Product submitted for review', ?, ?)"
+            )->execute(["Product '{$name}' submitted for approval.", '/admin/product-review.php?id=' . $productId]);
+        }
 
         $stmt->execute([$productId, $vid]);
         json_response(['ok' => true, 'message' => 'Product updated', 'product' => $stmt->fetch(PDO::FETCH_ASSOC)]);
+    }
+
+    public function submitProduct(int $productId): void
+    {
+        $vid = $this->sellerId();
+        $stmt = $this->pdo->prepare('SELECT * FROM products WHERE product_id = ? AND vendor_id = ? LIMIT 1');
+        $stmt->execute([$productId, $vid]);
+        $existing = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$existing) {
+            json_error('Product not found.', 404);
+        }
+        if (!in_array($existing['approval_status'], ['draft', 'returned', 'rejected'], true)) {
+            json_error('Only draft, returned, or rejected products can be submitted for review.', 400);
+        }
+        $vcChk = $this->pdo->prepare('SELECT 1 FROM vendor_categories WHERE vendor_id = ? AND category_id = ? LIMIT 1');
+        $vcChk->execute([$vid, (int)$existing['category_id']]);
+        if (!$vcChk->fetchColumn()) {
+            json_error('Category is no longer assigned to your seller account.', 403);
+        }
+        $this->pdo->prepare('UPDATE products SET approval_status = "pending", rejection_reason = NULL WHERE product_id = ? AND vendor_id = ?')
+            ->execute([$productId, $vid]);
+        $this->pdo->prepare(
+            "INSERT INTO notifications (role, type, title, body, link)
+             VALUES ('admin', 'product_pending', 'Product submitted for review', ?, ?)"
+        )->execute(["Product '{$existing['name']}' submitted for approval.", '/admin/product-review.php?id=' . $productId]);
+        log_audit('seller', $vid, 'seller_submit_product', "Submitted product #{$productId} for review via API", 'product', $productId);
+        $stmt->execute([$productId, $vid]);
+        json_success('Product submitted for Admin review.', ['product' => $stmt->fetch(PDO::FETCH_ASSOC)]);
+    }
+
+    public function csvTemplate(): void
+    {
+        $vid = $this->sellerId();
+        $allowed = get_vendor_allowed_categories($this->pdo, $vid);
+        $tax = resolve_seller_tax($this->pdo, $vid, '');
+        $slug1 = $allowed[0]['slug'] ?? 'beauty';
+        $slug2 = $allowed[1]['slug'] ?? $slug1;
+
+        $fp = fopen('php://temp', 'r+');
+        fputcsv($fp, [
+            'name', 'sku', 'category_slug', 'type', 'price_npr', 'mrp_npr', 'offer_price_npr',
+            'offer_start', 'offer_end', 'stock_qty', 'description',
+            'image_url_1', 'image_url_2', 'image_url_3',
+            'wholesale_price_npr', 'wholesale_min_qty', 'deal_tag', 'gender', 'payment_mode', 'tax_type',
+        ]);
+        fputcsv($fp, [
+            'Himalayan Rose Glow Mist', 'TRK-MOB-101', $slug1, 'retail', '1200', '1500', '999',
+            date('Y-m-d'), date('Y-m-d', strtotime('+30 days')), '25',
+            'Pure distilled Himalayan rose water mist.', '', '', '', '', '', 'valentine', 'women', 'both', $tax['tax_type'],
+        ]);
+        fputcsv($fp, [
+            'Wholesale Artisanal Gift Pack', 'TRK-MOB-102', $slug2, 'wholesale', '950', '1200', '',
+            '', '', '100',
+            'Wholesale gift pack for events.', '', '', '', '780', '10', 'new_year', 'unisex', 'pay_first', $tax['tax_type'],
+        ]);
+        rewind($fp);
+        $csv = (string)stream_get_contents($fp);
+        fclose($fp);
+
+        json_success('CSV template ready.', [
+            'filename' => 'trunk-bulk-template-' . date('Y-m-d') . '.csv',
+            'csv_content' => $csv,
+            'assigned_categories' => $allowed,
+            'tax_info' => $tax,
+        ]);
+    }
+
+    public function bulkCsv(): void
+    {
+        $vid = $this->sellerId();
+        $in = !empty($_POST) ? $_POST : get_json_input();
+        $mode = (($in['mode'] ?? 'preview') === 'import') ? 'import' : 'preview';
+        $submitMode = (($in['submit_mode'] ?? 'pending') === 'draft') ? 'draft' : 'pending';
+
+        $allowed = get_vendor_allowed_categories($this->pdo, $vid);
+        $tax = resolve_seller_tax($this->pdo, $vid, '');
+
+        $tmpCreated = false;
+        $filePath = '';
+        $filename = 'mobile-upload.csv';
+
+        if (!empty($_FILES['csv']['tmp_name']) && ($_FILES['csv']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+            if (($_FILES['csv']['size'] ?? 0) > 5 * 1024 * 1024) {
+                json_error('CSV file is too large (max 5MB).', 422);
+            }
+            $filePath = (string)$_FILES['csv']['tmp_name'];
+            $filename = (string)($_FILES['csv']['name'] ?? $filename);
+        } elseif (!empty($in['csv_content'])) {
+            $tmpFile = tempnam(sys_get_temp_dir(), 'trkcsv_');
+            file_put_contents($tmpFile, (string)$in['csv_content']);
+            $filePath = $tmpFile;
+            $filename = (string)($in['filename'] ?? $filename);
+            $tmpCreated = true;
+        } else {
+            json_error('Please attach a CSV file.', 422);
+        }
+
+        $parsed = parse_csv_file_rows($filePath, $allowed, $this->pdo, (bool)$tax['is_vat_registered']);
+        if ($tmpCreated && is_file($filePath)) {
+            @unlink($filePath);
+        }
+        if (!empty($parsed['error'])) {
+            json_error((string)$parsed['error'], 422);
+        }
+        if (empty($parsed['rows'])) {
+            json_error('No data rows found in CSV.', 422);
+        }
+
+        if ($mode === 'preview') {
+            $previewList = array_map(static function ($r) {
+                return [
+                    'row' => $r['row'],
+                    'sku' => $r['data']['sku'] ?? '',
+                    'name' => $r['data']['name'] ?? '',
+                    'category_slug' => $r['data']['category_slug'] ?? '',
+                    'price_npr' => $r['data']['price_npr'] ?? '',
+                    'stock_qty' => $r['data']['stock_qty'] ?? '',
+                    'tax_type' => $r['data']['tax_type'] ?? '',
+                    'valid' => $r['valid'],
+                    'errors' => $r['errors'],
+                ];
+            }, $parsed['rows']);
+
+            json_success('CSV validated.', [
+                'filename' => $filename,
+                'summary' => $parsed['summary'],
+                'rows' => $previewList,
+            ]);
+        }
+
+        $vNameStmt = $this->pdo->prepare('SELECT business_name FROM vendors WHERE vendor_id = ? LIMIT 1');
+        $vNameStmt->execute([$vid]);
+        $vName = (string)($vNameStmt->fetchColumn() ?: 'Seller');
+
+        $res = run_bulk_csv_import(
+            $this->pdo,
+            $vid,
+            $vName,
+            $parsed['rows'],
+            $filename,
+            $submitMode,
+            (int)($parsed['summary']['total'] ?? count($parsed['rows']))
+        );
+
+        json_success(
+            $res['imported'] > 0
+                ? ($res['imported'] . ' product(s) imported as ' . $submitMode . '.')
+                : 'No valid rows imported.',
+            $res
+        );
+    }
+
+    public function updateTiers(int $productId): void
+    {
+        $vid = $this->sellerId();
+        $chk = $this->pdo->prepare('SELECT product_id, price_npr FROM products WHERE product_id = ? AND vendor_id = ? LIMIT 1');
+        $chk->execute([$productId, $vid]);
+        $prod = $chk->fetch(PDO::FETCH_ASSOC);
+        if (!$prod) {
+            json_error('Product not found.', 404);
+        }
+
+        $in = get_json_input();
+        $tiers = $in['tiers'] ?? [];
+        if (!is_array($tiers)) {
+            json_error('Validation failed.', 422, ['tiers' => 'tiers must be an array.']);
+        }
+
+        $cleanTiers = [];
+        foreach ($tiers as $idx => $t) {
+            if (!is_array($t)) {
+                continue;
+            }
+            $minQty = (int)($t['min_qty'] ?? 0);
+            $maxQty = isset($t['max_qty']) && $t['max_qty'] !== '' && $t['max_qty'] !== null ? (int)$t['max_qty'] : null;
+            $price = (float)($t['price_npr'] ?? 0);
+            $disc = isset($t['discount_pct']) && $t['discount_pct'] !== '' && $t['discount_pct'] !== null ? (float)$t['discount_pct'] : null;
+            $label = trim((string)($t['label'] ?? ''));
+
+            if ($minQty < 1 || $price <= 0 || ($maxQty !== null && $maxQty < $minQty)) {
+                json_error('Validation failed.', 422, ["tiers.$idx" => 'Invalid min_qty, max_qty, or price_npr.']);
+            }
+            $cleanTiers[] = [
+                'min_qty'      => $minQty,
+                'max_qty'      => $maxQty,
+                'price_npr'    => $price,
+                'discount_pct' => $disc,
+                'label'        => $label !== '' ? $label : null,
+            ];
+        }
+
+        $this->pdo->beginTransaction();
+        try {
+            $this->pdo->prepare('DELETE FROM pricing_tiers WHERE product_id = ?')->execute([$productId]);
+            $ins = $this->pdo->prepare(
+                'INSERT INTO pricing_tiers (product_id, vendor_id, min_qty, max_qty, price_npr, discount_pct, label)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)'
+            );
+            foreach ($cleanTiers as $ct) {
+                $ins->execute([
+                    $productId,
+                    $vid,
+                    $ct['min_qty'],
+                    $ct['max_qty'],
+                    $ct['price_npr'],
+                    $ct['discount_pct'],
+                    $ct['label'],
+                ]);
+            }
+            $pricingType = count($cleanTiers) > 0 ? 'tiered' : 'fixed';
+            $this->pdo->prepare('UPDATE products SET pricing_type = ? WHERE product_id = ? AND vendor_id = ?')
+                ->execute([$pricingType, $productId, $vid]);
+            $this->pdo->commit();
+        } catch (Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        json_success('Pricing tiers updated.', [
+            'product_id'    => $productId,
+            'pricing_type'  => $pricingType,
+            'pricing_tiers' => get_product_pricing_tiers($this->pdo, $productId),
+        ]);
+    }
+
+    public function priceHistory(int $productId): void
+    {
+        $vid = $this->sellerId();
+        $chk = $this->pdo->prepare('SELECT product_id, name, price_npr, mrp_npr, min_price_npr FROM products WHERE product_id = ? AND vendor_id = ? LIMIT 1');
+        $chk->execute([$productId, $vid]);
+        $prod = $chk->fetch(PDO::FETCH_ASSOC);
+        if (!$prod) {
+            json_error('Product not found.', 404);
+        }
+
+        $stmt = $this->pdo->prepare(
+            'SELECT id, old_price, new_price, old_mrp, new_mrp, changed_by, reason, created_at
+             FROM price_history
+             WHERE product_id = ?
+             ORDER BY created_at DESC, id DESC
+             LIMIT 50'
+        );
+        $stmt->execute([$productId]);
+
+        json_success('Price history fetched.', [
+            'product' => [
+                'id'            => (int)$prod['product_id'],
+                'name'          => $prod['name'],
+                'price_npr'     => (float)$prod['price_npr'],
+                'mrp_npr'       => $prod['mrp_npr'] !== null ? (float)$prod['mrp_npr'] : null,
+                'min_price_npr' => $prod['min_price_npr'] !== null ? (float)$prod['min_price_npr'] : null,
+            ],
+            'history' => $stmt->fetchAll(PDO::FETCH_ASSOC),
+        ]);
+    }
+
+    public function updatePrice(int $productId): void
+    {
+        $vid = $this->sellerId();
+        $chk = $this->pdo->prepare(
+            'SELECT product_id, price_npr, mrp_npr, offer_price_npr, min_price_npr, pricing_type
+             FROM products WHERE product_id = ? AND vendor_id = ? LIMIT 1'
+        );
+        $chk->execute([$productId, $vid]);
+        $existing = $chk->fetch(PDO::FETCH_ASSOC);
+        if (!$existing) {
+            json_error('Product not found.', 404);
+        }
+
+        $in = get_json_input();
+        $newPrice = isset($in['price_npr']) ? (float)$in['price_npr'] : (float)$existing['price_npr'];
+        $newMrp = array_key_exists('mrp_npr', $in)
+            ? ($in['mrp_npr'] !== null && $in['mrp_npr'] !== '' ? (float)$in['mrp_npr'] : null)
+            : ($existing['mrp_npr'] !== null ? (float)$existing['mrp_npr'] : null);
+        $newOffer = array_key_exists('offer_price_npr', $in)
+            ? ($in['offer_price_npr'] !== null && $in['offer_price_npr'] !== '' ? (float)$in['offer_price_npr'] : null)
+            : ($existing['offer_price_npr'] !== null ? (float)$existing['offer_price_npr'] : null);
+        $minPrice = array_key_exists('min_price_npr', $in)
+            ? ($in['min_price_npr'] !== null && $in['min_price_npr'] !== '' ? (float)$in['min_price_npr'] : null)
+            : ($existing['min_price_npr'] !== null ? (float)$existing['min_price_npr'] : null);
+        $reason = trim((string)($in['reason'] ?? 'Seller price update via API'));
+
+        if ($newPrice <= 0) {
+            json_error('Validation failed.', 422, ['price_npr' => 'price_npr must be greater than 0.']);
+        }
+        if ($minPrice !== null && $newPrice < $minPrice) {
+            json_error('Validation failed.', 422, ['price_npr' => 'price_npr cannot be below min_price_npr.']);
+        }
+
+        $oldPrice = (float)$existing['price_npr'];
+        $oldMrp = $existing['mrp_npr'] !== null ? (float)$existing['mrp_npr'] : null;
+
+        $this->pdo->beginTransaction();
+        try {
+            $this->pdo->prepare(
+                'UPDATE products SET price_npr = ?, mrp_npr = ?, offer_price_npr = ?, min_price_npr = ?
+                 WHERE product_id = ? AND vendor_id = ?'
+            )->execute([$newPrice, $newMrp, $newOffer, $minPrice, $productId, $vid]);
+
+            if ($oldPrice !== $newPrice || $oldMrp !== $newMrp) {
+                $this->pdo->prepare(
+                    'INSERT INTO price_history (product_id, vendor_id, old_price, new_price, old_mrp, new_mrp, changed_by, reason)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+                )->execute([
+                    $productId,
+                    $vid,
+                    $oldPrice,
+                    $newPrice,
+                    $oldMrp,
+                    $newMrp,
+                    'seller:' . $vid,
+                    $reason !== '' ? $reason : 'Seller price update',
+                ]);
+            }
+            $this->pdo->commit();
+        } catch (Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        json_success('Price updated.', [
+            'product_id'      => $productId,
+            'price_npr'       => $newPrice,
+            'mrp_npr'         => $newMrp,
+            'offer_price_npr' => $newOffer,
+            'min_price_npr'   => $minPrice,
+        ]);
     }
 
     public function deleteProduct(int $productId): void
@@ -458,7 +851,8 @@ class SellerController
 
         $stmt = $this->pdo->prepare(
             "SELECT DISTINCT o.order_id, o.order_number AS order_no, o.ship_name AS customer_name,
-                    o.total_npr, o.order_status, o.payment_status, o.courier_name, o.tracking_code, o.created_at
+                    o.total_npr, o.order_status, o.payment_status, o.courier_name, o.tracking_code,
+                    o.tracking_url, o.tracking_type, o.delivery_estimate, o.created_at
              FROM orders o
              JOIN order_items oi ON oi.order_id = o.order_id
              WHERE $where
@@ -489,25 +883,11 @@ class SellerController
         ]);
     }
 
-    public function updateOrderStatus(int $orderId): void
+    public function showOrder(int $orderId): void
     {
         $vid = $this->sellerId();
-        $data = get_json_input();
-        $newStatus = strtolower(trim((string)($data['status'] ?? '')));
-        if ($newStatus === 'shipped') {
-            $newStatus = 'dispatched';
-        }
-        $courier = trim((string)($data['courier'] ?? ''));
-        $trackingId = trim((string)($data['tracking_id'] ?? ''));
-
-        $allowed = ['confirmed', 'packed', 'dispatched', 'delivered'];
-        if (!in_array($newStatus, $allowed, true)) {
-            json_error('Invalid status.', 422, ['status' => 'Allowed: confirmed, packed, dispatched/shipped, delivered.']);
-        }
-
         $chk = $this->pdo->prepare(
-            'SELECT o.order_id, o.order_status FROM orders o
-             JOIN order_items oi ON oi.order_id = o.order_id
+            'SELECT o.* FROM orders o JOIN order_items oi ON oi.order_id = o.order_id
              WHERE o.order_id = ? AND oi.vendor_id = ? LIMIT 1'
         );
         $chk->execute([$orderId, $vid]);
@@ -516,22 +896,106 @@ class SellerController
             json_error('Order not found.', 404);
         }
 
-        $this->pdo->prepare(
-            'UPDATE orders
-             SET order_status = ?,
-                 courier_name = COALESCE(NULLIF(?, ""), courier_name),
-                 tracking_code = COALESCE(NULLIF(?, ""), tracking_code)
-             WHERE order_id = ?'
-        )->execute([$newStatus, $courier, $trackingId, $orderId]);
+        $itemStmt = $this->pdo->prepare(
+            'SELECT order_item_id, product_id, product_name, quantity, unit_price_npr, line_total_npr, seller_earning_npr
+             FROM order_items WHERE order_id = ? AND vendor_id = ?'
+        );
+        $itemStmt->execute([$orderId, $vid]);
+        $items = $itemStmt->fetchAll(PDO::FETCH_ASSOC);
 
-        if ($newStatus === 'delivered') {
-            credit_order_seller_earnings($this->pdo, $orderId);
+        $events = get_tracking_events($this->pdo, $orderId);
+        $histStmt = $this->pdo->prepare(
+            'SELECT id, old_status, new_status, changed_by, changed_by_role, reason, created_at
+             FROM order_status_history WHERE order_id = ? ORDER BY created_at ASC, id ASC'
+        );
+        $histStmt->execute([$orderId]);
+
+        json_success('Seller order fetched.', [
+            'order'           => $order,
+            'items'           => $items,
+            'tracking_events' => $events,
+            'status_history'  => $histStmt->fetchAll(PDO::FETCH_ASSOC),
+        ]);
+    }
+
+    public function updateOrderStatus(int $orderId): void
+    {
+        $vid = $this->sellerId();
+        $uid = $this->sellerUserId();
+        $data = get_json_input();
+        $newStatus = strtolower(trim((string)($data['status'] ?? '')));
+        if ($newStatus === 'shipped') {
+            $newStatus = 'dispatched';
+        }
+        $courier = trim((string)($data['courier_name'] ?? $data['courier'] ?? ''));
+        $trackingId = trim((string)($data['tracking_code'] ?? $data['tracking_id'] ?? ''));
+        $trackingUrl = trim((string)($data['tracking_url'] ?? ''));
+        $deliveryEstimate = trim((string)($data['delivery_estimate'] ?? ''));
+        $reason = trim((string)($data['reason'] ?? ''));
+
+        $allowed = ['confirmed', 'packed', 'dispatched', 'delivered'];
+        if (!in_array($newStatus, $allowed, true)) {
+            json_error('Invalid status.', 422, ['status' => 'Allowed: confirmed, packed, dispatched/shipped, delivered.']);
         }
 
-        $this->pdo->prepare('INSERT INTO order_logs (order_id, note) VALUES (?, ?)')
-            ->execute([$orderId, 'Status updated to ' . $newStatus . ' by seller.']);
+        $chk = $this->pdo->prepare(
+            'SELECT o.order_id FROM orders o
+             JOIN order_items oi ON oi.order_id = o.order_id
+             WHERE o.order_id = ? AND oi.vendor_id = ? LIMIT 1'
+        );
+        $chk->execute([$orderId, $vid]);
+        if (!$chk->fetch(PDO::FETCH_ASSOC)) {
+            json_error('Order not found.', 404);
+        }
 
-        json_response(['ok' => true, 'message' => 'Status updated', 'order' => ['order_id' => $orderId, 'order_status' => $newStatus]]);
+        $res = order_transition($this->pdo, $orderId, $newStatus, $uid, 'seller', $reason !== '' ? $reason : null, [
+            'courier_name'      => $courier,
+            'tracking_code'     => $trackingId,
+            'tracking_url'      => $trackingUrl,
+            'delivery_estimate' => $deliveryEstimate,
+        ]);
+
+        if (!$res['ok']) {
+            json_error($res['message'], 422);
+        }
+
+        json_response(['ok' => true, 'message' => $res['message'], 'order' => ['order_id' => $orderId, 'order_status' => $res['status']]]);
+    }
+
+    public function addTrackingEvent(int $orderId): void
+    {
+        $vid = $this->sellerId();
+        $chk = $this->pdo->prepare(
+            'SELECT o.order_id FROM orders o
+             JOIN order_items oi ON oi.order_id = o.order_id
+             WHERE o.order_id = ? AND oi.vendor_id = ? LIMIT 1'
+        );
+        $chk->execute([$orderId, $vid]);
+        if (!$chk->fetch(PDO::FETCH_ASSOC)) {
+            json_error('Order not found.', 404);
+        }
+
+        $data = get_json_input();
+        $eventType = trim((string)($data['event_type'] ?? 'in_transit'));
+        $title = trim((string)($data['title'] ?? $data['event_title'] ?? ''));
+        $desc = trim((string)($data['description'] ?? $data['event_description'] ?? ''));
+        $location = trim((string)($data['location'] ?? ''));
+
+        if ($title === '') {
+            json_error('Tracking event title is required.', 422);
+        }
+
+        $eventId = add_tracking_event(
+            $this->pdo,
+            $orderId,
+            $eventType,
+            $title,
+            $desc !== '' ? $desc : null,
+            $location !== '' ? $location : null,
+            'manual'
+        );
+
+        json_response(['ok' => true, 'message' => 'Tracking event added.', 'event_id' => $eventId], 201);
     }
 
     public function earnings(): void
@@ -655,6 +1119,11 @@ class SellerController
             $this->pdo->prepare("INSERT INTO notifications (role, type, title, body, link) VALUES ('admin', 'settlement_confirmed', 'Settlement confirmed', ?, '/admin/settlements.php')")
                 ->execute(["Settlement {$s['settlement_no']} confirmed by seller."]);
             $this->pdo->commit();
+            send_fcm_to_role($this->pdo, 'admin', 'Settlement Confirmed', "{$s['settlement_no']} confirmed by seller", [
+                'type'          => 'settlement_confirmed',
+                'settlement_id' => (string)$settlementId,
+                'link'          => "/admin/settlements/{$settlementId}",
+            ]);
         } catch (Throwable $e) {
             if ($this->pdo->inTransaction()) {
                 $this->pdo->rollBack();

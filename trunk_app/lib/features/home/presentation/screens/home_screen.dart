@@ -1,12 +1,18 @@
+import 'dart:async';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_sizes.dart';
 import '../../../../core/constants/app_strings.dart';
+import '../../../../core/services/app_update_service.dart';
+import '../../../../core/theme/theme_provider.dart';
 import '../../../../shared/widgets/empty_state.dart';
 import '../../../../shared/widgets/error_state.dart';
 import '../../../cart/presentation/providers/cart_provider.dart';
+import '../../../notifications/presentation/providers/notifications_provider.dart';
 import '../providers/home_provider.dart';
 import '../widgets/campaign_banner.dart';
 import '../widgets/category_card.dart';
@@ -21,20 +27,39 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  StreamSubscription<List<ConnectivityResult>>? _connSub;
+  bool _isOffline = false;
+  DateTime? _lastBackPress;
+
   @override
   void initState() {
     super.initState();
+    _connSub = Connectivity().onConnectivityChanged.listen((results) {
+      if (!mounted) return;
+      final offline = results.isEmpty || (results.length == 1 && results.first == ConnectivityResult.none);
+      if (offline != _isOffline) {
+        setState(() => _isOffline = offline);
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         final provider = context.read<HomeProvider>();
         if (!provider.state.hasData && !provider.state.isLoading) {
           provider.loadHome();
         }
+        AppUpdateService.instance.checkAndPromptIfNeeded(context);
       }
     });
   }
 
+  @override
+  void dispose() {
+    _connSub?.cancel();
+    super.dispose();
+  }
+
   void _onNavTap(int index) {
+    HapticFeedback.selectionClick();
     switch (index) {
       case 0:
         break;
@@ -55,11 +80,32 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    final themeProv = context.watch<ThemeProvider?>();
+    final primary = Theme.of(context).colorScheme.primary;
+    final bannerText = themeProv?.greetingBanner;
+
+    return PopScope(
+      canPop: false,
+      onPopInvoked: (didPop) {
+        if (didPop) return;
+        final now = DateTime.now();
+        if (_lastBackPress == null || now.difference(_lastBackPress!) > const Duration(seconds: 2)) {
+          _lastBackPress = now;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Press back again to exit Trunk'),
+              duration: Duration(seconds: 2),
+            ),
+          );
+        } else {
+          SystemNavigator.pop();
+        }
+      },
+      child: Scaffold(
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           AppStrings.appName,
-          style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.primary),
+          style: TextStyle(fontWeight: FontWeight.w800, color: primary),
         ),
         actions: [
           IconButton(
@@ -79,9 +125,15 @@ class _HomeScreenState extends State<HomeScreen> {
               );
             },
           ),
-          IconButton(
-            icon: const Icon(Icons.notifications_outlined),
-            onPressed: () => context.push('/notifications'),
+          Consumer<NotificationsProvider>(
+            builder: (_, notif, __) => IconButton(
+              icon: Badge(
+                isLabelVisible: notif.unreadCount > 0,
+                label: Text('${notif.unreadCount}'),
+                child: const Icon(Icons.notifications_outlined),
+              ),
+              onPressed: () => context.push('/notifications'),
+            ),
           ),
         ],
       ),
@@ -107,15 +159,71 @@ class _HomeScreenState extends State<HomeScreen> {
             );
           }
 
+          final retailCategories = st.categories.where((c) => c.categoryType != 'wholesale').toList();
+
           return RefreshIndicator(
             onRefresh: provider.refresh,
             child: CustomScrollView(
               slivers: [
+                if (_isOffline)
+                  SliverToBoxAdapter(
+                    child: Container(
+                      width: double.infinity,
+                      color: AppColors.warningLight,
+                      padding: const EdgeInsets.symmetric(horizontal: AppSizes.lg, vertical: AppSizes.xs),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.wifi_off_rounded, size: 16, color: AppColors.warning),
+                          SizedBox(width: AppSizes.xs),
+                          Expanded(
+                            child: Text(
+                              'You appear offline. Pull down to retry once reconnected.',
+                              style: TextStyle(fontSize: AppSizes.fontXs, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (bannerText != null)
+                  SliverToBoxAdapter(
+                    child: Container(
+                      margin: const EdgeInsets.fromLTRB(AppSizes.lg, AppSizes.sm, AppSizes.lg, AppSizes.xs),
+                      padding: const EdgeInsets.symmetric(horizontal: AppSizes.md, vertical: AppSizes.sm),
+                      decoration: BoxDecoration(
+                        color: themeProv?.accentTint ?? AppColors.surface,
+                        borderRadius: BorderRadius.circular(AppSizes.radiusMd),
+                        border: Border.all(color: primary.withOpacity(0.25)),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            themeProv?.mode == SeasonalThemeMode.valentine
+                                ? Icons.favorite_rounded
+                                : Icons.auto_awesome_rounded,
+                            size: 16,
+                            color: primary,
+                          ),
+                          const SizedBox(width: AppSizes.sm),
+                          Expanded(
+                            child: Text(
+                              bannerText,
+                              style: TextStyle(
+                                fontSize: AppSizes.fontXs,
+                                fontWeight: FontWeight.w600,
+                                color: primary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 if (st.campaigns.isNotEmpty)
                   SliverToBoxAdapter(
                     child: CampaignBannerCarousel(campaigns: st.campaigns),
                   ),
-                if (st.categories.isNotEmpty) ...[
+                if (retailCategories.isNotEmpty) ...[
                   const SliverToBoxAdapter(
                     child: Padding(
                       padding: EdgeInsets.fromLTRB(AppSizes.lg, AppSizes.lg, AppSizes.lg, AppSizes.sm),
@@ -131,9 +239,9 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.symmetric(horizontal: AppSizes.lg),
-                        itemCount: st.categories.length,
+                        itemCount: retailCategories.length,
                         separatorBuilder: (_, __) => const SizedBox(width: AppSizes.sm),
-                        itemBuilder: (_, i) => CategoryCard(category: st.categories[i]),
+                        itemBuilder: (_, i) => CategoryCard(category: retailCategories[i]),
                       ),
                     ),
                   ),
@@ -189,6 +297,7 @@ class _HomeScreenState extends State<HomeScreen> {
           BottomNavigationBarItem(icon: Icon(Icons.person_outline), label: 'Profile'),
         ],
       ),
+    ),
     );
   }
 }
