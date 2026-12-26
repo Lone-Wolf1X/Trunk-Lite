@@ -397,10 +397,13 @@ function effective_price(array $p, int $qty = 1): float
     return $price;
 }
 
+require_once __DIR__ . '/emoji_helper.php';
+
 function render_product_card(array $p): string
 {
     attach_campaign_deal($p);
     $url = 'product.php?slug=' . rawurlencode((string) $p['slug']);
+    $useEmoji = !empty($p['use_emoji_image']) || (empty($p['primary_image']) && !empty($p['display_emoji']));
     $img = product_image_url($p['primary_image'] ?? null);
     $stock = (int) ($p['stock_qty'] ?? 0);
     $effPrice = effective_price($p);
@@ -410,7 +413,12 @@ function render_product_card(array $p): string
 
     $html = '<article class="product-card trunk-card-clean h-100">';
     $html .= '<a href="' . e($url) . '" class="img-wrap d-block">';
-    $html .= '<img src="' . e($img) . '" alt="' . e($p['name']) . '" loading="lazy" onerror="this.onerror=null;this.src=\'assets/images/banner.png\';">';
+    if ($useEmoji) {
+        $em = trim((string) ($p['display_emoji'] ?? '')) ?: trunk_default_emoji_for_text((string) ($p['name'] ?? ''));
+        $html .= '<div class="d-flex align-items-center justify-content-center w-100 h-100" style="min-height:190px;background:linear-gradient(135deg,#ecfdf5,#f0fdf4);font-size:4.25rem;line-height:1;user-select:none;">' . e($em) . '</div>';
+    } else {
+        $html .= '<img src="' . e($img) . '" alt="' . e($p['name']) . '" loading="lazy" onerror="this.onerror=null;this.src=\'assets/images/banner.png\';">';
+    }
     if ($hasDeal) {
         $cColor = e($p['campaign_color'] ?? '#2E8B57');
         $html .= '<span class="position-absolute top-0 start-0 m-2 badge rounded-pill" style="background:' . $cColor . ';font-weight:600;">' . e($p['campaign_name'] ?? 'Deal') . '</span>';

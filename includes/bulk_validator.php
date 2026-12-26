@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/emoji_helper.php';
+
 function get_vendor_allowed_categories(PDO $pdo, int $vendorId): array
 {
     $stmt = $pdo->prepare(
@@ -84,9 +86,7 @@ function validate_bulk_row(array $row, array $allowedCategories, PDO $pdo, bool 
     foreach ($allowedCategories as $ac) {
         $catBySlug[$ac['slug']] = $ac;
     }
-    if ($catSlug !== '' && !isset($catBySlug[$catSlug])) {
-        $errors[] = "Category '{$catSlug}' is not assigned to your seller account";
-    }
+    // Unassigned category is allowed to import into the separate Review/Unassigned section instead of failing.
 
     $sku = strtoupper(trim((string) ($row['sku'] ?? '')));
     if ($sku !== '') {
@@ -156,6 +156,68 @@ function validate_bulk_row(array $row, array $allowedCategories, PDO $pdo, bool 
     }
 
     return $errors;
+}
+
+function assess_bulk_row_flags(array $row, array $allowedCategories, PDO $pdo): array
+{
+    $catSlug = trim((string) ($row['category_slug'] ?? ''));
+    $catBySlug = [];
+    foreach ($allowedCategories as $ac) {
+        $catBySlug[$ac['slug']] = $ac;
+    }
+
+    $unassigned = ($catSlug === '' || !isset($catBySlug[$catSlug]));
+    $suggested = null;
+    if ($unassigned) {
+        if ($catSlug !== '') {
+            $st = $pdo->prepare('SELECT category_id, name, slug FROM categories WHERE slug = ? AND is_active = 1 LIMIT 1');
+            $st->execute([$catSlug]);
+            $found = $st->fetch(PDO::FETCH_ASSOC);
+            if ($found) {
+                $suggested = $found;
+                $suggested['detected_reason'] = "Matched CSV category_slug '{$catSlug}' (not yet assigned to your account)";
+            }
+        }
+        if (!$suggested) {
+            $suggested = trunk_detect_category(
+                $pdo,
+                (string) ($row['name'] ?? ''),
+                (string) ($row['description'] ?? ''),
+                (string) ($row['sku'] ?? '')
+            );
+        }
+    }
+
+    $stockQty = is_numeric($row['stock_qty'] ?? '') ? (int) $row['stock_qty'] : 0;
+    $stockNote = trunk_check_extreme_stock($stockQty);
+    $extremeStock = $stockNote !== null;
+
+    $flag = 'none';
+    if ($unassigned && $extremeStock) {
+        $flag = 'both';
+    } elseif ($unassigned) {
+        $flag = 'unassigned_category';
+    } elseif ($extremeStock) {
+        $flag = 'extreme_stock';
+    }
+
+    $notes = [];
+    if ($unassigned) {
+        $notes[] = $suggested
+            ? "Unassigned category '{$catSlug}' — Auto-detected: {$suggested['name']}"
+            : "Category '{$catSlug}' not assigned to seller";
+    }
+    if ($stockNote) {
+        $notes[] = $stockNote;
+    }
+
+    return [
+        'flag'               => $flag,
+        'note'               => implode(' | ', $notes),
+        'suggested_category' => $suggested,
+        'unassigned'         => $unassigned,
+        'extreme_stock'      => $extremeStock,
+    ];
 }
 
 function parse_csv_file_rows(string $filePath, array $allowedCategories, PDO $pdo, bool $isVatSeller = true): array
@@ -263,8 +325,9 @@ function run_bulk_csv_import(
     $insP = $pdo->prepare(
         'INSERT INTO products
          (category_id, vendor_id, sku, name, slug, description, gender, price_npr, mrp_npr, offer_price_npr, offer_start, offer_end,
-          is_wholesale, wholesale_price_npr, wholesale_min_qty, deal_tag, stock_qty, payment_mode, tax_type, vat_rate, is_active, approval_status, bulk_upload_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)'
+          is_wholesale, wholesale_price_npr, wholesale_min_qty, deal_tag, stock_qty, payment_mode, tax_type, vat_rate,
+          is_active, approval_status, use_emoji_image, display_emoji, bulk_review_flag, bulk_review_note, suggested_category_id, bulk_upload_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)'
     );
     $insImg = $pdo->prepare('INSERT INTO product_images (product_id, image_path, image_webp, thumb_url, is_primary, sort_order) VALUES (?, ?, ?, ?, ?, ?)');
 
@@ -273,13 +336,20 @@ function run_bulk_csv_import(
         @mkdir($uploadDir, 0775, true);
     }
 
+    $fallbackCatId = (int) ($pdo->query('SELECT category_id FROM categories WHERE is_active = 1 ORDER BY sort_order ASC, category_id ASC LIMIT 1')->fetchColumn() ?: 1);
+
     foreach ($validRows as $r) {
         $d = $r['data'];
         $cat = $catBySlug[$d['category_slug'] ?? ''] ?? null;
-        if (!$cat) {
-            $skipped++;
-            continue;
+        $review = assess_bulk_row_flags($d, $allowed, $pdo);
+        $suggestedCatId = !empty($review['suggested_category']['category_id']) ? (int) $review['suggested_category']['category_id'] : null;
+        $catId = $cat ? (int) $cat['category_id'] : ($suggestedCatId ?: $fallbackCatId);
+        $rowStatus = $review['flag'] !== 'none' ? 'draft' : $targetStatus;
+        $emojiChar = trim((string) ($d['display_emoji'] ?? ''));
+        if ($emojiChar === '') {
+            $emojiChar = trunk_default_emoji_for_text((string) ($d['name'] ?? ''));
         }
+        $useEmojiFlag = (empty($d['image_url_1']) && empty($d['image_url_2']) && empty($d['image_url_3'])) ? 1 : 0;
 
         $rowTax = resolve_seller_tax($pdo, $vendorId, (string) ($d['tax_type'] ?? ''));
         $slug = strtolower(trim(preg_replace('/[^a-zA-Z0-9]+/', '-', $d['name']), '-')) . '-' . substr(bin2hex(random_bytes(3)), 0, 4);
@@ -290,7 +360,7 @@ function run_bulk_csv_import(
         try {
             $pdo->beginTransaction();
             $insP->execute([
-                (int) $cat['category_id'],
+                $catId,
                 $vendorId,
                 strtoupper($d['sku']),
                 $d['name'],
@@ -310,7 +380,12 @@ function run_bulk_csv_import(
                 $payMode,
                 $rowTax['tax_type'],
                 $rowTax['vat_rate'],
-                $targetStatus,
+                $rowStatus,
+                $useEmojiFlag,
+                $emojiChar,
+                $review['flag'],
+                $review['note'] !== '' ? $review['note'] : null,
+                $suggestedCatId,
                 $logId,
             ]);
             $pid = (int) $pdo->lastInsertId();
@@ -343,7 +418,8 @@ function run_bulk_csv_import(
                 }
             }
             if (!$imgAdded) {
-                $insImg->execute([$pid, 'assets/images/banner.png', null, null, 1, 0]);
+                $pdo->prepare('UPDATE products SET use_emoji_image = 1, display_emoji = COALESCE(display_emoji, ?) WHERE product_id = ?')
+                    ->execute([$emojiChar, $pid]);
             }
 
             $pdo->commit();

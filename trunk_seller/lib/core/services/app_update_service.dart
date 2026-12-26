@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../constants/api_endpoints.dart';
@@ -67,6 +69,16 @@ class AppUpdateService {
   Future<void> checkAndPromptIfNeeded(BuildContext context, {bool manual = false}) async {
     if (!manual && _checkedThisSession) return;
     _checkedThisSession = true;
+
+    if (!kIsWeb && Platform.isIOS) {
+      if (manual) {
+        AppHelpers.showSnackBar(
+          context,
+          'You are on iOS (v$currentVersionName • Build $currentVersionCode). Updates are delivered via Xcode / TestFlight.',
+        );
+      }
+      return;
+    }
 
     final release = await fetchUpdateStatus();
     if (!context.mounted) return;

@@ -63,7 +63,8 @@ while (($raw = fgetcsv($fh)) !== false) {
     }
 
     $errors = validate_bulk_row($data, $allowed, $pdo, (bool) $taxInfo['is_vat_registered']);
-    $catInfo = $catBySlug[$data['category_slug'] ?? ''] ?? [];
+    $reviewInfo = assess_bulk_row_flags($data, $allowed, $pdo);
+    $catInfo = $catBySlug[$data['category_slug'] ?? ''] ?? ($reviewInfo['suggested_category'] ?? []);
     $suggestions = get_upload_suggestions($data, $catInfo);
     $isValid = count($errors) === 0;
     if ($isValid) {
@@ -77,6 +78,9 @@ while (($raw = fgetcsv($fh)) !== false) {
         'data' => $data,
         'valid' => $isValid,
         'errors' => $errors,
+        'review_flag' => $reviewInfo['flag'],
+        'review_note' => $reviewInfo['note'],
+        'suggested_category' => $reviewInfo['suggested_category'],
         'suggestions' => $suggestions,
     ];
 }

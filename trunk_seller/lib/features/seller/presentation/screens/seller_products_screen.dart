@@ -82,6 +82,14 @@ class _SellerProductsScreenState extends State<SellerProductsScreen> {
                 if (provider.isLoading && provider.products.isEmpty) {
                   return const LoadingIndicator();
                 }
+                if (provider.error != null && provider.products.isEmpty) {
+                  return EmptyState(
+                    title: 'Could not load products',
+                    subtitle: provider.error!,
+                    actionLabel: 'Retry',
+                    onAction: () => provider.loadProducts(approvalStatus: _status),
+                  );
+                }
                 if (provider.products.isEmpty) {
                   return EmptyState(
                     title: 'No products found',

@@ -1,5 +1,7 @@
 import 'dart:typed_data';
+import 'package:barcode/barcode.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -265,6 +267,34 @@ class _InvoiceViewerScreenState extends State<InvoiceViewerScreen> {
               ],
             ),
           ),
+          pw.SizedBox(height: 12),
+          pw.Container(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: pw.BoxDecoration(
+              border: pw.Border.all(color: PdfColors.grey300),
+              borderRadius: pw.BorderRadius.circular(6),
+            ),
+            child: pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text('VERIFICATION BARCODE', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: PdfColors.grey700)),
+                    pw.SizedBox(height: 2),
+                    pw.Text(orderNo, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
+                  ],
+                ),
+                pw.BarcodeWidget(
+                  barcode: pw.Barcode.code128(),
+                  data: orderNo,
+                  width: 170,
+                  height: 38,
+                  drawText: false,
+                ),
+              ],
+            ),
+          ),
           pw.SizedBox(height: 14),
           pw.Center(
             child: pw.Text(
@@ -420,6 +450,34 @@ class _InvoiceViewerScreenState extends State<InvoiceViewerScreen> {
                           ),
                         ],
                       ),
+                    ),
+                    const SizedBox(height: AppSizes.md),
+                    Builder(
+                      builder: (_) {
+                        final orderNo = (order['order_number'] ?? 'TRK-${widget.orderId}').toString();
+                        final svg = Barcode.code128().toSvg(orderNo, width: 240, height: 52, drawText: false);
+                        return Container(
+                          padding: const EdgeInsets.all(AppSizes.md),
+                          decoration: BoxDecoration(
+                            color: AppColors.surface,
+                            borderRadius: BorderRadius.circular(AppSizes.radiusMd),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: Column(
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Text('INVOICE VERIFICATION BARCODE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.textMuted)),
+                                  Text(orderNo, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              SvgPicture.string(svg, height: 48),
+                            ],
+                          ),
+                        );
+                      },
                     ),
                     const SizedBox(height: AppSizes.md),
                     Container(

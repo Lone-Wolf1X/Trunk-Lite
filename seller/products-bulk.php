@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/../config/helpers.php';
 require_once __DIR__ . '/../includes/bulk_validator.php';
+require_once __DIR__ . '/../includes/pagination_helper.php';
 require_seller();
 
 $pdo = db();
@@ -142,26 +143,40 @@ require __DIR__ . '/../includes/header.php';
           <div class="col-4"><div class="bg-white border rounded-4 p-3"><div class="small text-muted">Invalid (Skipped)</div><div class="fs-4 fw-bold text-danger"><?= (int) $preview['summary']['invalid'] ?></div></div></div>
         </div>
 
+        <?php
+          $previewPg = trunk_paginate(count($preview['rows']), (int) ($_GET['p'] ?? 1), 20);
+          $pagedPreviewRows = array_slice($preview['rows'], $previewPg['offset'], $previewPg['per_page']);
+        ?>
         <div class="bg-white border rounded-4 p-3 p-md-4 shadow-sm mb-4">
           <div class="table-responsive">
             <table class="table table-sm align-middle small mb-0">
               <thead><tr><th>Row</th><th>SKU</th><th>Name</th><th>Category</th><th>Price</th><th>Stock</th><th>Status &amp; Suggestions</th></tr></thead>
               <tbody>
-                <?php foreach ($preview['rows'] as $r): $d = $r['data']; ?>
-                  <tr class="<?= $r['valid'] ? '' : 'table-danger' ?>">
+                <?php foreach ($pagedPreviewRows as $r): $d = $r['data']; $rf = (string) ($r['review_flag'] ?? 'none'); ?>
+                  <tr class="<?= !$r['valid'] ? 'table-danger' : ($rf !== 'none' ? 'table-warning' : '') ?>">
                     <td><?= (int) $r['row'] ?></td>
                     <td><code><?= e($d['sku'] ?? '') ?></code></td>
                     <td class="fw-semibold"><?= e($d['name'] ?? '') ?></td>
-                    <td><?= e($d['category_slug'] ?? '') ?></td>
+                    <td>
+                      <?= e($d['category_slug'] ?? '') ?>
+                      <?php if (!empty($r['suggested_category']['name'])): ?>
+                        <div class="text-primary" style="font-size:.7rem;">Auto-detected: <?= e((string) $r['suggested_category']['name']) ?></div>
+                      <?php endif; ?>
+                    </td>
                     <td><?= e($d['price_npr'] ?? '') ?></td>
                     <td><?= e($d['stock_qty'] ?? '') ?></td>
                     <td>
-                      <?php if ($r['valid']): ?>
-                        <span class="badge bg-success">Valid</span>
-                      <?php else: ?>
+                      <?php if (!$r['valid']): ?>
                         <?php foreach ($r['errors'] as $er): ?>
                           <span class="badge bg-danger me-1"><?= e($er) ?></span>
                         <?php endforeach; ?>
+                      <?php elseif ($rf !== 'none'): ?>
+                        <span class="badge bg-warning text-dark me-1">Needs Review (<?= e(str_replace('_', ' ', $rf)) ?>)</span>
+                        <?php if (!empty($r['review_note'])): ?>
+                          <div class="text-muted mt-1" style="font-size:.72rem;"><?= e((string) $r['review_note']) ?></div>
+                        <?php endif; ?>
+                      <?php else: ?>
+                        <span class="badge bg-success">Valid</span>
                       <?php endif; ?>
                       <?php foreach ($r['suggestions'] as $sg): ?>
                         <div class="text-muted mt-1" style="font-size:.72rem;"><i class="bi bi-lightbulb text-warning me-1"></i><?= e($sg['msg']) ?></div>
@@ -172,6 +187,7 @@ require __DIR__ . '/../includes/header.php';
               </tbody>
             </table>
           </div>
+          <?= trunk_render_pagination($previewPg, 'p', ['step' => 4]) ?>
         </div>
 
         <div class="d-flex flex-wrap gap-2">

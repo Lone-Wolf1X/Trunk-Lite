@@ -3,6 +3,9 @@ declare(strict_types=1);
 require_once __DIR__ . '/../config/helpers.php';
 require_once __DIR__ . '/../includes/image_helper.php';
 require_once __DIR__ . '/../includes/campaign_helpers.php';
+if (is_file(__DIR__ . '/../api/v1/helpers/fcm_helper.php')) {
+    require_once __DIR__ . '/../api/v1/helpers/fcm_helper.php';
+}
 require_admin();
 
 $pdo = db();
@@ -59,6 +62,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
                 )->execute([$name, $slug, $seasonTag, $desc ?: null, $bannerUrl ?: 'assets/images/banner.png', $bannerThumb, $videoUrl ?: null, $startAt, $endAt, $isActive, $themeColor]);
                 $campaignId = (int) $pdo->lastInsertId();
+                if ($isActive === 1) {
+                    $offerBody = $desc !== '' ? mb_substr($desc, 0, 140) : "Explore {$name} offers now on TRUNK!";
+                    if (function_exists('send_fcm_to_role')) {
+                        @send_fcm_to_role($pdo, 'customer', "New Offer: {$name}", $offerBody, [
+                            'type' => 'offer',
+                            'link' => '/campaign/' . $slug,
+                        ]);
+                    }
+                }
                 flash('success', "Season campaign '{$name}' created.");
             } else {
                 $campaignId = $id;

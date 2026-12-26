@@ -5,6 +5,7 @@ require_once __DIR__ . '/../includes/image_helper.php';
 require_once __DIR__ . '/../includes/pricing_helpers.php';
 require_once __DIR__ . '/../includes/delivery_helpers.php';
 require_once __DIR__ . '/../includes/bulk_validator.php';
+require_once __DIR__ . '/../includes/emoji_helper.php';
 require_seller();
 
 $pdo = db();
@@ -55,12 +56,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('error', 'You are not permitted to use this category.');
             redirect($isEdit ? ('product-upload.php?edit=' . $editPid) : 'product-upload.php');
         }
-        $cntSql = 'SELECT COUNT(*) FROM products WHERE vendor_id = ? AND category_id = ? AND is_active = 1' . ($isEdit ? ' AND product_id != ?' : '');
-        $cntStmt = $pdo->prepare($cntSql);
-        $cntStmt->execute($isEdit ? [$vid, $catId, $editPid] : [$vid, $catId]);
-        if ((int) $cntStmt->fetchColumn() >= $allowedMap[$catId]['max']) {
-            flash('error', "Product limit ({$allowedMap[$catId]['max']}) reached for this category.");
-            redirect($isEdit ? ('product-upload.php?edit=' . $editPid) : 'product-upload.php');
+        $changingCat = !$isEdit || ((int) ($existingProd['category_id'] ?? 0) !== $catId);
+        if ($changingCat) {
+            $cntSql = 'SELECT COUNT(*) FROM products WHERE vendor_id = ? AND category_id = ? AND is_active = 1' . ($isEdit ? ' AND product_id != ?' : '');
+            $cntStmt = $pdo->prepare($cntSql);
+            $cntStmt->execute($isEdit ? [$vid, $catId, $editPid] : [$vid, $catId]);
+            if ((int) $cntStmt->fetchColumn() >= $allowedMap[$catId]['max']) {
+                flash('error', "Product limit ({$allowedMap[$catId]['max']}) reached for this category.");
+                redirect($isEdit ? ('product-upload.php?edit=' . $editPid) : 'product-upload.php');
+            }
         }
 
         $isWholesale = isset($_POST['is_wholesale']) ? 1 : 0;
@@ -80,6 +84,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         $submitMode = ($_POST['submit_mode'] ?? 'pending') === 'draft' ? 'draft' : 'pending';
+        $useEmoji = isset($_POST['use_emoji_image']) ? 1 : 0;
+        $displayEmoji = trim((string) ($_POST['display_emoji'] ?? ''));
+        if ($useEmoji && $displayEmoji === '') {
+            $displayEmoji = trunk_default_emoji_for_text((string) ($_POST['name'] ?? ''));
+        }
         $wsPrice = !empty($_POST['wholesale_price_npr']) ? (float) $_POST['wholesale_price_npr'] : null;
         $wsMoq = max(1, (int) ($_POST['wholesale_min_qty'] ?? 10));
         $dealTag = trim((string) ($_POST['deal_tag'] ?? ''));
@@ -139,26 +148,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                          min_price_npr = ?, mrp_npr = ?, offer_price_npr = ?, offer_start = ?, offer_end = ?,
                          is_wholesale = ?, wholesale_price_npr = ?, wholesale_min_qty = ?, deal_tag = ?,
                          stock_qty = ?, payment_mode = ?, tax_type = ?, vat_rate = ?,
+                         use_emoji_image = ?, display_emoji = ?,
                          approval_status = ?, rejection_reason = NULL, is_active = 1
                      WHERE product_id = ? AND vendor_id = ?'
                 )->execute([
                     $catId, $sku, $name, $desc !== '' ? $desc : null, $gender,
                     $price, $pricingType, $minPrice, $mrp, $offerPrice, $offerStart !== '' ? $offerStart : null, $offerEnd !== '' ? $offerEnd : null,
                     $isWholesale, $wsPrice, $wsMoq, $dealTag !== '' ? $dealTag : null, $stock, $payMode,
-                    $taxResolved['tax_type'], $taxResolved['vat_rate'], $newApproval, $editPid, $vid,
+                    $taxResolved['tax_type'], $taxResolved['vat_rate'],
+                    $useEmoji, $displayEmoji !== '' ? $displayEmoji : null,
+                    $newApproval, $editPid, $vid,
                 ]);
                 $pid = $editPid;
                 $pdo->prepare('DELETE FROM pricing_tiers WHERE product_id = ? AND vendor_id = ?')->execute([$pid, $vid]);
             } else {
                 $slug = strtolower(trim(preg_replace('/[^a-zA-Z0-9]+/', '-', $name), '-')) . '-' . substr(bin2hex(random_bytes(3)), 0, 4);
                 $pdo->prepare(
-                    'INSERT INTO products (category_id, vendor_id, sku, name, slug, description, gender, price_npr, pricing_type, min_price_npr, mrp_npr, offer_price_npr, offer_start, offer_end, is_wholesale, wholesale_price_npr, wholesale_min_qty, deal_tag, stock_qty, payment_mode, tax_type, vat_rate, is_active, approval_status)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)'
+                    'INSERT INTO products (category_id, vendor_id, sku, name, slug, description, gender, price_npr, pricing_type, min_price_npr, mrp_npr, offer_price_npr, offer_start, offer_end, is_wholesale, wholesale_price_npr, wholesale_min_qty, deal_tag, stock_qty, payment_mode, tax_type, vat_rate, use_emoji_image, display_emoji, is_active, approval_status)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)'
                 )->execute([
                     $catId, $vid, $sku, $name, $slug, $desc !== '' ? $desc : null, $gender,
                     $price, $pricingType, $minPrice, $mrp, $offerPrice, $offerStart !== '' ? $offerStart : null, $offerEnd !== '' ? $offerEnd : null,
                     $isWholesale, $wsPrice, $wsMoq, $dealTag !== '' ? $dealTag : null, $stock, $payMode,
-                    $taxResolved['tax_type'], $taxResolved['vat_rate'], $submitMode,
+                    $taxResolved['tax_type'], $taxResolved['vat_rate'], $useEmoji, $displayEmoji !== '' ? $displayEmoji : null, $submitMode,
                 ]);
                 $pid = (int) $pdo->lastInsertId();
             }
@@ -185,11 +197,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
-            if (!empty($_FILES['images']['tmp_name'][0])) {
+            if ($isEdit && !empty($_POST['delete_image_ids']) && is_array($_POST['delete_image_ids'])) {
+                $delIds = array_values(array_unique(array_filter(array_map('intval', $_POST['delete_image_ids']), static fn ($id) => $id > 0)));
+                if ($delIds) {
+                    $ph = implode(',', array_fill(0, count($delIds), '?'));
+                    $pdo->prepare("DELETE FROM product_images WHERE product_id = ? AND image_id IN ({$ph})")
+                        ->execute(array_merge([$pid], $delIds));
+                }
+            }
+
+            $hasNewImages = !empty($_FILES['images']['tmp_name'][0]);
+            if ($hasNewImages) {
                 $imgCntStmt = $pdo->prepare('SELECT COUNT(*) FROM product_images WHERE product_id = ?');
                 $imgCntStmt->execute([$pid]);
                 $existingImgCount = (int) $imgCntStmt->fetchColumn();
                 $insImg = $pdo->prepare('INSERT INTO product_images (product_id, image_path, image_webp, thumb_url, is_primary, sort_order) VALUES (?, ?, ?, ?, ?, ?)');
+                $uploadedAny = false;
                 foreach ($_FILES['images']['tmp_name'] as $i => $tmp) {
                     if ($i >= 5 || empty($tmp)) {
                         continue;
@@ -202,10 +225,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ];
                     $opt = upload_and_optimize_image($file, 'products');
                     $insImg->execute([$pid, $opt['path'], $opt['path'], $opt['thumb'], ($existingImgCount === 0 && $i === 0) ? 1 : 0, $existingImgCount + $i]);
+                    $uploadedAny = true;
                 }
-            } elseif (!$isEdit) {
-                $pdo->prepare('INSERT INTO product_images (product_id, image_path, image_webp, thumb_url, is_primary, sort_order) VALUES (?, "assets/images/banner.png", NULL, NULL, 1, 0)')
-                    ->execute([$pid]);
+                if ($uploadedAny) {
+                    $pdo->prepare('UPDATE products SET use_emoji_image = 0 WHERE product_id = ?')->execute([$pid]);
+                }
+            }
+
+            // Ensure primary image exists if photos remain, or enable emoji fallback if 0 photos remain
+            $remImgs = $pdo->prepare('SELECT image_id, is_primary FROM product_images WHERE product_id = ? ORDER BY is_primary DESC, sort_order ASC, image_id ASC');
+            $remImgs->execute([$pid]);
+            $remRows = $remImgs->fetchAll(PDO::FETCH_ASSOC);
+            if ($remRows) {
+                $hasPrimary = false;
+                foreach ($remRows as $rr) {
+                    if (!empty($rr['is_primary'])) {
+                        $hasPrimary = true;
+                        break;
+                    }
+                }
+                if (!$hasPrimary) {
+                    $pdo->prepare('UPDATE product_images SET is_primary = 1 WHERE image_id = ?')->execute([(int) $remRows[0]['image_id']]);
+                }
+            } else {
+                $pdo->prepare('UPDATE products SET use_emoji_image = 1, display_emoji = COALESCE(NULLIF(display_emoji, ""), ?) WHERE product_id = ?')
+                    ->execute([$displayEmoji !== '' ? $displayEmoji : trunk_default_emoji_for_text($name), $pid]);
             }
 
             $deliveryScope = ($_POST['delivery_scope'] ?? 'global') === 'zones_only' ? 'zones_only' : 'global';
@@ -463,16 +507,64 @@ require __DIR__ . '/../includes/header.php';
                   <h2 class="h6 fw-bold mb-2">3. Product Images (1–5 Photos)</h2>
                   <?php if ($editImages): ?>
                     <div class="d-flex flex-wrap gap-2 mb-2">
-                      <?php foreach ($editImages as $eim): ?>
-                        <img src="../<?= e($eim['image_path']) ?>" class="rounded-2 border" style="width:64px;height:64px;object-fit:cover;" alt="">
+                      <?php foreach ($editImages as $eim): $eid = (int) $eim['image_id']; ?>
+                        <div class="position-relative border rounded-3 p-1 bg-light text-center existing-img-box" style="width:82px;">
+                          <img src="../<?= e($eim['image_path']) ?>" class="rounded-2 d-block mx-auto" style="width:68px;height:68px;object-fit:cover;" alt="">
+                          <label class="d-flex align-items-center justify-content-center gap-1 mt-1 small text-danger fw-semibold" style="font-size:.7rem;cursor:pointer;">
+                            <input type="checkbox" name="delete_image_ids[]" value="<?= $eid ?>" class="form-check-input m-0" onchange="this.closest('.existing-img-box').style.opacity = this.checked ? '0.4' : '1';">
+                            Remove
+                          </label>
+                        </div>
                       <?php endforeach; ?>
                     </div>
-                    <p class="small text-muted mb-2">Upload new photos below to add to this product.</p>
+                    <p class="small text-muted mb-2">Tick <strong>Remove</strong> on any photo to delete it, or upload new photos below (updates go to Admin review).</p>
                   <?php else: ?>
                     <p class="small text-muted mb-2">Images are automatically resized &amp; converted to WebP for fast loading.</p>
                   <?php endif; ?>
                   <input type="file" name="images[]" id="spImages" multiple accept="image/jpeg,image/png,image/webp" class="form-control rounded-3">
                   <div id="spImgPreview" class="d-flex flex-wrap gap-2 mt-3"></div>
+
+                  <div class="border rounded-3 p-3 mt-3" style="background:#f8fafc;">
+                    <?php
+                      $curUseEmoji = !empty($editProduct['use_emoji_image']);
+                      $curEmoji = (string) ($editProduct['display_emoji'] ?? '📦');
+                    ?>
+                    <label class="form-check-label small fw-bold d-flex align-items-center gap-2 mb-2">
+                      <input type="checkbox" name="use_emoji_image" id="spUseEmoji" value="1" class="form-check-input" <?= $curUseEmoji ? 'checked' : '' ?>>
+                      No product photo? Tick to use Free TRUNK Emoji Kit &amp; go live!
+                    </label>
+                    <input type="hidden" name="display_emoji" id="spDisplayEmoji" value="<?= e($curEmoji) ?>">
+                    <div id="spEmojiPickerWrap" class="<?= $curUseEmoji ? '' : 'd-none' ?>">
+                      <div class="d-flex align-items-center gap-2 mb-2">
+                        <span class="small text-muted">Selected Emoji:</span>
+                        <span id="spEmojiSelectedBadge" class="fs-3 border rounded-3 px-3 py-1 bg-white"><?= e($curEmoji) ?></span>
+                      </div>
+                      <div class="d-flex flex-wrap gap-1" style="max-height:150px;overflow-y:auto;">
+                        <?php foreach (trunk_all_emojis() as $em): ?>
+                          <button type="button" class="btn btn-sm btn-light border sp-emoji-btn" data-emoji="<?= e($em) ?>" style="font-size:1.25rem;line-height:1.1;padding:4px 7px;"><?= e($em) ?></button>
+                        <?php endforeach; ?>
+                      </div>
+                    </div>
+                  </div>
+                  <script>
+                  (function(){
+                    var cb = document.getElementById('spUseEmoji');
+                    var wrap = document.getElementById('spEmojiPickerWrap');
+                    var inp = document.getElementById('spDisplayEmoji');
+                    var badge = document.getElementById('spEmojiSelectedBadge');
+                    if (cb && wrap) {
+                      cb.addEventListener('change', function(){ wrap.classList.toggle('d-none', !cb.checked); });
+                    }
+                    document.querySelectorAll('.sp-emoji-btn').forEach(function(b){
+                      b.addEventListener('click', function(){
+                        var e = b.getAttribute('data-emoji');
+                        if (inp) inp.value = e;
+                        if (badge) badge.textContent = e;
+                        if (cb && !cb.checked) { cb.checked = true; wrap.classList.remove('d-none'); }
+                      });
+                    });
+                  })();
+                  </script>
                 </div>
 
                 <!-- Card 4: Delivery Scope (All Nepal Default / Future Zone Config) -->

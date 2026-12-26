@@ -840,10 +840,11 @@ class OrderController
             foreach (($inv['items'] ?? []) as $it) {
                 $items[] = [
                     'product_name'  => (string) ($it['product_name'] ?? ''),
+                    'sku'           => !empty($it['sku']) ? (string) $it['sku'] : null,
                     'variant_label' => !empty($it['variant_label']) ? (string) $it['variant_label'] : null,
                     'quantity'      => (int) ($it['quantity'] ?? 1),
-                    'unit_price'    => round((float) ($it['unit_price_npr'] ?? 0), 2),
-                    'line_total'    => round((float) ($it['line_total_npr'] ?? 0), 2),
+                    'unit_price'    => round((float) ($it['unit_price'] ?? $it['unit_price_npr'] ?? 0), 2),
+                    'line_total'    => round((float) ($it['line_total'] ?? $it['line_total_npr'] ?? 0), 2),
                 ];
             }
             $invoices[] = [

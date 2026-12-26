@@ -2,6 +2,9 @@
 declare(strict_types=1);
 require_once __DIR__ . '/../config/helpers.php';
 require_once __DIR__ . '/../includes/product_helpers.php';
+if (is_file(__DIR__ . '/../api/v1/helpers/fcm_helper.php')) {
+    require_once __DIR__ . '/../api/v1/helpers/fcm_helper.php';
+}
 require_admin();
 
 $pdo = db();
@@ -49,7 +52,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ((int) $vendorId > 0) {
                     $invStmt->execute([$vidNew, (int) $vendorId]);
                     notify_panel('seller', (int) $vendorId, 'voucher_invite', 'New Voucher Invitation: ' . $code, "Admin invited your store to apply voucher '{$title}' ({$code}) to your products.", '/seller/vouchers.php');
+                    if (function_exists('send_fcm_to_user')) {
+                        @send_fcm_to_user($pdo, (int) $vendorId, 'seller', 'New Voucher Invitation: ' . $code, "Apply '{$title}' ({$code}) to your products.", [
+                            'type' => 'voucher_invite',
+                            'link' => '/seller/vouchers',
+                        ]);
+                    }
                 }
+            }
+            if (function_exists('send_fcm_to_role')) {
+                $discLabel = $type === 'percent' ? "{$val}% OFF" : "NPR {$val} OFF";
+                @send_fcm_to_role($pdo, 'customer', "New Offer Voucher: {$code}", "{$title} ({$discLabel}) — Collect now in TRUNK!", [
+                    'type' => 'offer',
+                    'link' => '/rewards',
+                ]);
             }
             log_audit('admin', $adminId, 'voucher_created', "Created voucher {$code} and invited " . count($vIds) . " sellers", 'voucher', $vidNew);
             flash('success', "Voucher {$code} created and invited to " . count($vIds) . " seller(s).");

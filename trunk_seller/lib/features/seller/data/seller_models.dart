@@ -7,11 +7,35 @@ int _toInt(dynamic v, [int fallback = 0]) {
   return int.tryParse(v.toString()) ?? double.tryParse(v.toString())?.toInt() ?? fallback;
 }
 
+int? _toNullableInt(dynamic v) {
+  if (v == null) return null;
+  if (v is int) return v;
+  if (v is num) return v.toInt();
+  return int.tryParse(v.toString()) ?? double.tryParse(v.toString())?.toInt();
+}
+
 double _toDouble(dynamic v, [double fallback = 0.0]) {
   if (v == null) return fallback;
   if (v is double) return v;
   if (v is num) return v.toDouble();
   return double.tryParse(v.toString()) ?? fallback;
+}
+
+double? _toNullableDouble(dynamic v) {
+  if (v == null) return null;
+  if (v is double) return v;
+  if (v is num) return v.toDouble();
+  return double.tryParse(v.toString());
+}
+
+bool _toBool(dynamic v, [bool fallback = false]) {
+  if (v == null) return fallback;
+  if (v is bool) return v;
+  if (v is num) return v.toInt() != 0;
+  final s = v.toString().trim().toLowerCase();
+  if (s == '1' || s == 'true' || s == 'yes') return true;
+  if (s == '0' || s == 'false' || s == 'no') return false;
+  return fallback;
 }
 
 class SellerUser {
@@ -167,9 +191,9 @@ class SellerSettlement {
 
   factory SellerSettlement.fromJson(Map<String, dynamic> json) {
     return SellerSettlement(
-      settlementId: (json['settlement_id'] as num?)?.toInt() ?? 0,
+      settlementId: _toInt(json['settlement_id'], 0),
       settlementNo: (json['settlement_no'] ?? '') as String,
-      amountNpr: (json['amount_npr'] as num?)?.toDouble() ?? 0,
+      amountNpr: _toDouble(json['amount_npr'], 0),
       medium: (json['medium'] ?? '') as String,
       status: (json['status'] ?? 'processing') as String,
       referenceNo: json['reference_no'] as String?,
@@ -276,21 +300,21 @@ class SellerProduct {
 
   factory SellerProduct.fromJson(Map<String, dynamic> json) {
     return SellerProduct(
-      productId: (json['product_id'] as num?)?.toInt() ?? 0,
+      productId: _toInt(json['product_id'], 0),
       name: (json['name'] ?? '') as String,
       sku: json['sku'] as String?,
       slug: (json['slug'] ?? '') as String,
-      categoryId: (json['category_id'] as num?)?.toInt() ?? 0,
+      categoryId: _toInt(json['category_id'], 0),
       categoryName: json['category_name'] as String?,
-      priceNpr: (json['price_npr'] as num?)?.toDouble() ?? 0,
-      mrpNpr: (json['mrp_npr'] as num?)?.toDouble(),
-      offerPriceNpr: (json['offer_price_npr'] as num?)?.toDouble(),
-      stockQty: (json['stock_qty'] as num?)?.toInt() ?? 0,
-      isWholesale: json['is_wholesale'] == true || json['is_wholesale'] == 1,
-      wholesalePriceNpr: (json['wholesale_price_npr'] as num?)?.toDouble(),
-      wholesaleMinQty: (json['wholesale_min_qty'] as num?)?.toInt(),
+      priceNpr: _toDouble(json['price_npr'], 0),
+      mrpNpr: _toNullableDouble(json['mrp_npr']),
+      offerPriceNpr: _toNullableDouble(json['offer_price_npr']),
+      stockQty: _toInt(json['stock_qty'], 0),
+      isWholesale: _toBool(json['is_wholesale']),
+      wholesalePriceNpr: _toNullableDouble(json['wholesale_price_npr']),
+      wholesaleMinQty: _toNullableInt(json['wholesale_min_qty']),
       dealTag: json['deal_tag'] as String?,
-      isActive: json['is_active'] == true || json['is_active'] == 1,
+      isActive: _toBool(json['is_active'], true),
       approvalStatus: (json['approval_status'] ?? 'pending') as String,
       rejectionReason: json['rejection_reason'] as String?,
       imageUrl: AppHelpers.imageUrl((json['primary_image_url'] ?? json['primary_image']) as String?),
@@ -298,7 +322,7 @@ class SellerProduct {
       gender: (json['gender'] ?? 'unisex') as String,
       paymentMode: (json['payment_mode'] ?? 'both') as String,
       taxType: (json['tax_type'] ?? 'non_vat') as String,
-      vatRate: (json['vat_rate'] as num?)?.toDouble() ?? 0,
+      vatRate: _toDouble(json['vat_rate'], 0),
       createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'].toString()) : null,
       pricingType: (json['pricing_type'] ?? 'fixed') as String,
       pricingTiers: ((json['pricing_tiers'] as List<dynamic>?) ?? const [])
@@ -328,9 +352,9 @@ class SellerProductListResponse {
     final list = (data['products'] as List<dynamic>?) ?? const [];
     return SellerProductListResponse(
       products: list.whereType<Map<String, dynamic>>().map(SellerProduct.fromJson).toList(),
-      total: (pag['total'] as num?)?.toInt() ?? list.length,
-      pages: (pag['pages'] as num?)?.toInt() ?? 1,
-      page: (pag['page'] as num?)?.toInt() ?? 1,
+      total: _toNullableInt(pag['total']) ?? list.length,
+      pages: _toInt(pag['pages'], 1),
+      page: _toInt(pag['page'], 1),
     );
   }
 }
@@ -413,13 +437,13 @@ class InventoryKpis {
 
   factory InventoryKpis.fromJson(Map<String, dynamic> json) {
     return InventoryKpis(
-      totalProducts: (json['total_products'] as num?)?.toInt() ?? 0,
-      totalStockUnits: (json['total_stock_units'] as num?)?.toInt() ?? 0,
-      lowStockCount: (json['low_stock_count'] as num?)?.toInt() ?? 0,
-      outOfStockCount: (json['out_of_stock_count'] as num?)?.toInt() ?? 0,
-      expiringSoonCount: (json['expiring_soon_count'] as num?)?.toInt() ?? 0,
-      openAlertsCount: (json['open_alerts_count'] as num?)?.toInt() ?? 0,
-      inventoryValueNpr: (json['inventory_value_npr'] as num?)?.toDouble() ?? 0,
+      totalProducts: _toInt(json['total_products'], 0),
+      totalStockUnits: _toInt(json['total_stock_units'], 0),
+      lowStockCount: _toInt(json['low_stock_count'], 0),
+      outOfStockCount: _toInt(json['out_of_stock_count'], 0),
+      expiringSoonCount: _toInt(json['expiring_soon_count'], 0),
+      openAlertsCount: _toInt(json['open_alerts_count'], 0),
+      inventoryValueNpr: _toDouble(json['inventory_value_npr'], 0),
     );
   }
 }
@@ -457,18 +481,18 @@ class InventoryItem {
 
   factory InventoryItem.fromJson(Map<String, dynamic> json) {
     return InventoryItem(
-      productId: (json['product_id'] as num?)?.toInt() ?? (json['id'] as num?)?.toInt() ?? 0,
+      productId: _toNullableInt(json['product_id']) ?? _toInt(json['id'], 0),
       name: (json['name'] ?? '') as String,
       sku: json['sku'] as String?,
-      stockQty: (json['stock_qty'] as num?)?.toInt() ?? 0,
-      lowStockThreshold: (json['low_stock_threshold'] as num?)?.toInt() ?? 5,
-      reorderPoint: (json['reorder_point'] as num?)?.toInt() ?? 10,
-      priceNpr: (json['price_npr'] as num?)?.toDouble() ?? 0,
-      costPriceNpr: (json['cost_price_npr'] as num?)?.toDouble(),
+      stockQty: _toInt(json['stock_qty'], 0),
+      lowStockThreshold: _toInt(json['low_stock_threshold'], 5),
+      reorderPoint: _toInt(json['reorder_point'], 10),
+      priceNpr: _toDouble(json['price_npr'], 0),
+      costPriceNpr: _toNullableDouble(json['cost_price_npr']),
       lowStock: json['low_stock'] == true || json['low_stock'] == 1,
       outOfStock: json['out_of_stock'] == true || json['out_of_stock'] == 1,
       nearestExpiry: json['nearest_expiry'] as String?,
-      batchCount: (json['batch_count'] as num?)?.toInt() ?? 0,
+      batchCount: _toInt(json['batch_count'], 0),
       primaryImage: AppHelpers.imageUrl(json['primary_image'] as String?),
     );
   }
@@ -495,10 +519,10 @@ class InventoryBatch {
 
   factory InventoryBatch.fromJson(Map<String, dynamic> json) {
     return InventoryBatch(
-      id: (json['id'] as num?)?.toInt() ?? 0,
+      id: _toInt(json['id'], 0),
       batchNo: (json['batch_no'] ?? '') as String,
-      quantity: (json['quantity'] as num?)?.toInt() ?? 0,
-      costPriceNpr: (json['cost_price_npr'] as num?)?.toDouble(),
+      quantity: _toInt(json['quantity'], 0),
+      costPriceNpr: _toNullableDouble(json['cost_price_npr']),
       expiryDate: json['expiry_date'] as String?,
       receivedAt: json['received_at'] as String?,
       notes: json['notes'] as String?,
@@ -527,11 +551,11 @@ class InventoryLog {
 
   factory InventoryLog.fromJson(Map<String, dynamic> json) {
     return InventoryLog(
-      id: (json['id'] as num?)?.toInt() ?? (json['log_id'] as num?)?.toInt() ?? 0,
+      id: _toNullableInt(json['id']) ?? _toInt(json['log_id'], 0),
       changeType: (json['change_type'] ?? 'manual_adjust') as String,
-      quantityBefore: (json['quantity_before'] as num?)?.toInt() ?? 0,
-      quantityChange: (json['quantity_change'] as num?)?.toInt() ?? 0,
-      quantityAfter: (json['quantity_after'] as num?)?.toInt() ?? 0,
+      quantityBefore: _toInt(json['quantity_before'], 0),
+      quantityChange: _toInt(json['quantity_change'], 0),
+      quantityAfter: _toInt(json['quantity_after'], 0),
       reason: json['reason'] as String?,
       createdAt: json['created_at'] as String?,
     );
@@ -565,13 +589,13 @@ class InventoryAlert {
 
   factory InventoryAlert.fromJson(Map<String, dynamic> json) {
     return InventoryAlert(
-      id: (json['id'] as num?)?.toInt() ?? 0,
-      productId: (json['product_id'] as num?)?.toInt() ?? 0,
+      id: _toInt(json['id'], 0),
+      productId: _toInt(json['product_id'], 0),
       productName: (json['product_name'] ?? '') as String,
       sku: json['sku'] as String?,
-      stockQty: (json['stock_qty'] as num?)?.toInt() ?? 0,
+      stockQty: _toInt(json['stock_qty'], 0),
       alertType: (json['alert_type'] ?? 'low_stock') as String,
-      threshold: (json['threshold'] as num?)?.toInt() ?? 5,
+      threshold: _toInt(json['threshold'], 5),
       triggeredAt: json['triggered_at'] as String?,
       resolvedAt: json['resolved_at'] as String?,
       isResolved: json['is_resolved'] == true || json['resolved_at'] != null,
@@ -605,14 +629,14 @@ class SellerCategory {
   factory SellerCategory.fromJson(Map<String, dynamic> json) {
     final rawChildren = (json['children'] as List<dynamic>?) ?? const [];
     return SellerCategory(
-      id: (json['id'] as num?)?.toInt() ?? (json['category_id'] as num?)?.toInt() ?? 0,
+      id: _toNullableInt(json['id']) ?? _toInt(json['category_id'], 0),
       name: (json['name'] ?? '') as String,
       slug: (json['slug'] ?? '') as String,
-      parentId: (json['parent_id'] as num?)?.toInt(),
+      parentId: _toNullableInt(json['parent_id']),
       allowedType: (json['allowed_type'] ?? 'both') as String,
-      maxProducts: (json['max_products'] as num?)?.toInt() ?? 30,
-      usedProducts: (json['used_products'] as num?)?.toInt() ?? 0,
-      commissionPct: (json['commission_pct'] as num?)?.toDouble() ?? 10,
+      maxProducts: _toInt(json['max_products'], 30),
+      usedProducts: _toInt(json['used_products'], 0),
+      commissionPct: _toDouble(json['commission_pct'], 10),
       children: rawChildren.whereType<Map<String, dynamic>>().map(SellerCategory.fromJson).toList(),
     );
   }
@@ -639,7 +663,7 @@ class SellerTaxInfo {
       panNo: (json['pan_no'] ?? '') as String,
       vatNo: (json['vat_no'] ?? '') as String,
       defaultTaxType: (json['default_tax_type'] ?? 'non_vat') as String,
-      defaultVatRate: (json['default_vat_rate'] as num?)?.toDouble() ?? 0,
+      defaultVatRate: _toDouble(json['default_vat_rate'], 0),
     );
   }
 }
@@ -667,7 +691,7 @@ class CsvPreviewRow {
 
   factory CsvPreviewRow.fromJson(Map<String, dynamic> json) {
     return CsvPreviewRow(
-      row: (json['row'] as num?)?.toInt() ?? 0,
+      row: _toInt(json['row'], 0),
       sku: (json['sku'] ?? '') as String,
       name: (json['name'] ?? '') as String,
       categorySlug: (json['category_slug'] ?? '') as String,
@@ -700,9 +724,9 @@ class CsvPreviewResult {
     final list = (data['rows'] as List<dynamic>?) ?? const [];
     return CsvPreviewResult(
       filename: (data['filename'] ?? 'upload.csv') as String,
-      total: (sum['total'] as num?)?.toInt() ?? list.length,
-      valid: (sum['valid'] as num?)?.toInt() ?? 0,
-      invalid: (sum['invalid'] as num?)?.toInt() ?? 0,
+      total: _toNullableInt(sum['total']) ?? list.length,
+      valid: _toInt(sum['valid'], 0),
+      invalid: _toInt(sum['invalid'], 0),
       rows: list.whereType<Map<String, dynamic>>().map(CsvPreviewRow.fromJson).toList(),
     );
   }
@@ -724,8 +748,8 @@ class CsvImportResult {
   factory CsvImportResult.fromJson(Map<String, dynamic> json) {
     final data = (json['data'] as Map<String, dynamic>?) ?? json;
     return CsvImportResult(
-      imported: (data['imported'] as num?)?.toInt() ?? 0,
-      skipped: (data['skipped'] as num?)?.toInt() ?? 0,
+      imported: _toInt(data['imported'], 0),
+      skipped: _toInt(data['skipped'], 0),
       targetStatus: (data['target_status'] ?? 'pending') as String,
       warnings: ((data['warnings'] as List<dynamic>?) ?? const []).map((e) => e.toString()).toList(),
     );
@@ -751,11 +775,11 @@ class SellerPricingTier {
 
   factory SellerPricingTier.fromJson(Map<String, dynamic> json) {
     return SellerPricingTier(
-      id: (json['id'] as num?)?.toInt() ?? 0,
-      minQty: (json['min_qty'] as num?)?.toInt() ?? 1,
-      maxQty: (json['max_qty'] as num?)?.toInt(),
-      priceNpr: (json['price_npr'] as num?)?.toDouble() ?? 0,
-      discountPct: (json['discount_pct'] as num?)?.toDouble(),
+      id: _toInt(json['id'], 0),
+      minQty: _toInt(json['min_qty'], 1),
+      maxQty: _toNullableInt(json['max_qty']),
+      priceNpr: _toDouble(json['price_npr'], 0),
+      discountPct: _toNullableDouble(json['discount_pct']),
       label: json['label'] as String?,
     );
   }
@@ -822,7 +846,7 @@ class OrderTrackingEvent {
 
   factory OrderTrackingEvent.fromJson(Map<String, dynamic> json) {
     return OrderTrackingEvent(
-      id: (json['id'] as num?)?.toInt() ?? 0,
+      id: _toInt(json['id'], 0),
       eventType: (json['event_type'] ?? '') as String,
       eventTitle: (json['event_title'] ?? '') as String,
       eventDescription: json['event_description'] as String?,
@@ -927,13 +951,13 @@ class SellerEarning {
 
   factory SellerEarning.fromJson(Map<String, dynamic> json) {
     return SellerEarning(
-      itemId: (json['order_item_id'] as num?)?.toInt() ?? 0,
+      itemId: _toInt(json['order_item_id'], 0),
       orderNo: (json['order_no'] ?? '') as String,
       productName: (json['product_name'] ?? '') as String,
-      quantity: (json['quantity'] as num?)?.toInt() ?? 1,
-      lineTotalNpr: (json['line_total_npr'] as num?)?.toDouble() ?? 0,
-      commissionNpr: (json['commission_npr'] as num?)?.toDouble() ?? 0,
-      sellerEarningNpr: (json['seller_earning_npr'] as num?)?.toDouble() ?? 0,
+      quantity: _toInt(json['quantity'], 1),
+      lineTotalNpr: _toDouble(json['line_total_npr'], 0),
+      commissionNpr: _toDouble(json['commission_npr'], 0),
+      sellerEarningNpr: _toDouble(json['seller_earning_npr'], 0),
       isSettled: json['is_settled'] == true || json['is_settled'] == 1,
       createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'].toString()) : null,
     );
@@ -953,9 +977,9 @@ class SellerEarningSummary {
 
   factory SellerEarningSummary.fromJson(Map<String, dynamic> json) {
     return SellerEarningSummary(
-      totalEarningsNpr: (json['total_earnings'] as num?)?.toDouble() ?? 0,
-      totalSettledNpr: (json['total_settled'] as num?)?.toDouble() ?? 0,
-      pendingBalanceNpr: (json['pending_balance'] as num?)?.toDouble() ?? 0,
+      totalEarningsNpr: _toDouble(json['total_earnings'], 0),
+      totalSettledNpr: _toDouble(json['total_settled'], 0),
+      pendingBalanceNpr: _toDouble(json['pending_balance'], 0),
     );
   }
 }
@@ -985,11 +1009,11 @@ class SellerReview {
 
   factory SellerReview.fromJson(Map<String, dynamic> json) {
     return SellerReview(
-      reviewId: (json['review_id'] as num?)?.toInt() ?? 0,
-      productId: (json['product_id'] as num?)?.toInt() ?? 0,
+      reviewId: _toInt(json['review_id'], 0),
+      productId: _toInt(json['product_id'], 0),
       productName: (json['product_name'] ?? '') as String,
       customerName: (json['customer_name'] ?? 'Customer') as String,
-      rating: (json['rating'] as num?)?.toInt() ?? 5,
+      rating: _toInt(json['rating'], 5),
       title: json['title'] as String?,
       review: (json['review'] ?? '') as String,
       status: (json['status'] ?? 'pending') as String,
@@ -1029,7 +1053,7 @@ class SellerProfile {
 
   factory SellerProfile.fromJson(Map<String, dynamic> json) {
     return SellerProfile(
-      vendorId: (json['vendor_id'] as num?)?.toInt() ?? 0,
+      vendorId: _toInt(json['vendor_id'], 0),
       shopName: (json['business_name'] ?? json['shop_name'] ?? '') as String,
       email: (json['email'] ?? '') as String,
       phone: json['phone'] as String?,
@@ -1066,7 +1090,7 @@ class SellerNotification {
 
   factory SellerNotification.fromJson(Map<String, dynamic> json) {
     return SellerNotification(
-      id: (json['notification_id'] as num?)?.toInt() ?? (json['id'] as num?)?.toInt() ?? 0,
+      id: _toNullableInt(json['notification_id']) ?? _toInt(json['id'], 0),
       type: (json['type'] ?? '') as String,
       title: (json['title'] ?? '') as String,
       body: json['body'] as String?,

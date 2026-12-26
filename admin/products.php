@@ -2,6 +2,8 @@
 declare(strict_types=1);
 require_once __DIR__ . '/../config/helpers.php';
 require_once __DIR__ . '/../includes/image_helper.php';
+require_once __DIR__ . '/../includes/emoji_helper.php';
+require_once __DIR__ . '/../includes/pagination_helper.php';
 require_admin();
 
 $pdo = db();
@@ -83,29 +85,35 @@ foreach ($pdo->query('SELECT approval_status, COUNT(*) AS cnt FROM products WHER
 }
 
 $categories = $pdo->query('SELECT * FROM categories WHERE is_active = 1 ORDER BY sort_order ASC, name ASC')->fetchAll();
-$sql = 'SELECT p.*, c.name AS category_name, v.business_name AS seller_name,
-               (SELECT COALESCE(pi.thumb_url, pi.image_path) FROM product_images pi WHERE pi.product_id = p.product_id ORDER BY pi.is_primary DESC, pi.sort_order ASC LIMIT 1) AS primary_image
-        FROM products p
-        JOIN categories c ON p.category_id = c.category_id
-        LEFT JOIN vendors v ON p.vendor_id = v.vendor_id
-        WHERE p.approval_status != "draft"';
+$where = ' WHERE p.approval_status != "draft"';
 $params = [];
 if (in_array($statusFilter, ['pending', 'returned', 'approved', 'rejected'], true)) {
-    $sql .= ' AND p.approval_status = ?';
+    $where .= ' AND p.approval_status = ?';
     $params[] = $statusFilter;
 }
 if ($catFilter > 0) {
-    $sql .= ' AND p.category_id = ?';
+    $where .= ' AND p.category_id = ?';
     $params[] = $catFilter;
 }
 if ($q !== '') {
-    $sql .= ' AND (p.name LIKE ? OR p.sku LIKE ? OR v.business_name LIKE ?)';
+    $where .= ' AND (p.name LIKE ? OR p.sku LIKE ? OR v.business_name LIKE ?)';
     $like = '%' . $q . '%';
     $params[] = $like;
     $params[] = $like;
     $params[] = $like;
 }
-$sql .= ' ORDER BY FIELD(p.approval_status, "pending", "returned", "rejected", "approved"), p.product_id DESC LIMIT 120';
+
+$cntStmt = $pdo->prepare('SELECT COUNT(*) FROM products p LEFT JOIN vendors v ON p.vendor_id = v.vendor_id' . $where);
+$cntStmt->execute($params);
+$prodPg = trunk_paginate((int) $cntStmt->fetchColumn(), (int) ($_GET['page'] ?? 1), 20);
+
+$sql = 'SELECT p.*, c.name AS category_name, v.business_name AS seller_name,
+               (SELECT COALESCE(pi.thumb_url, pi.image_path) FROM product_images pi WHERE pi.product_id = p.product_id ORDER BY pi.is_primary DESC, pi.sort_order ASC LIMIT 1) AS primary_image
+        FROM products p
+        JOIN categories c ON p.category_id = c.category_id
+        LEFT JOIN vendors v ON p.vendor_id = v.vendor_id'
+    . $where
+    . ' ORDER BY FIELD(p.approval_status, "pending", "returned", "rejected", "approved"), p.product_id DESC LIMIT ' . (int) $prodPg['per_page'] . ' OFFSET ' . (int) $prodPg['offset'];
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $products = $stmt->fetchAll();
@@ -121,9 +129,17 @@ require __DIR__ . '/../includes/header.php';
         <div class="small fw-bold text-uppercase" style="color:var(--trunk-emerald);letter-spacing:.12em;">Catalog Control</div>
         <h1 class="h3 fw-bold mb-0">Products &amp; <span class="text-trunk-gradient">Approval Queue</span></h1>
       </div>
-      <button type="button" class="btn btn-trunk btn-sm" data-bs-toggle="modal" data-bs-target="#addTrunkProductModal">
-        <i class="bi bi-plus-circle me-1"></i>Add TRUNK Product
-      </button>
+      <div class="d-flex flex-wrap gap-2">
+        <a href="bulk-review.php" class="btn btn-trunk-outline btn-sm">
+          <i class="bi bi-check2-all me-1"></i>Bulk Review Queue
+        </a>
+        <a href="category-requests.php" class="btn btn-trunk-outline btn-sm">
+          <i class="bi bi-folder-check me-1"></i>Category Requests
+        </a>
+        <button type="button" class="btn btn-trunk btn-sm" data-bs-toggle="modal" data-bs-target="#addTrunkProductModal">
+          <i class="bi bi-plus-circle me-1"></i>Add TRUNK Product
+        </button>
+      </div>
     </div>
 
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
@@ -187,12 +203,23 @@ require __DIR__ . '/../includes/header.php';
                     <input type="hidden" name="product_id" value="<?= (int) $p['product_id'] ?>">
                     <td>
                       <div class="d-flex align-items-center gap-2">
-                        <img src="../<?= e($p['primary_image'] ?: 'assets/images/banner.png') ?>" class="rounded-2 border" width="44" height="44" style="object-fit:cover;" alt="">
+                        <?php
+                          $pMedia = $p;
+                          if (!empty($pMedia['primary_image'])) {
+                              $pMedia['primary_image'] = '../' . ltrim((string) $pMedia['primary_image'], '/');
+                          }
+                        ?>
+                        <div class="rounded-2 border overflow-hidden flex-shrink-0" style="width:44px;height:44px;">
+                          <?= trunk_render_product_media($pMedia, 'w-100 h-100 object-fit-cover', 'sm') ?>
+                        </div>
                         <div>
                           <div class="fw-bold"><?= e($p['name']) ?></div>
                           <div class="text-muted" style="font-size:.72rem;">
                             <?= e($p['sku']) ?> &middot; <?= e($p['seller_name'] ?? 'TRUNK') ?>
                             <span class="badge <?= $stCls ?> text-uppercase ms-1"><?= e($st) ?></span>
+                            <?php if (!empty($p['bulk_review_flag']) && $p['bulk_review_flag'] !== 'none'): ?>
+                              <span class="badge bg-danger ms-1"><?= e(str_replace('_', ' ', (string) $p['bulk_review_flag'])) ?></span>
+                            <?php endif; ?>
                           </div>
                         </div>
                       </div>
@@ -225,6 +252,7 @@ require __DIR__ . '/../includes/header.php';
           </tbody>
         </table>
       </div>
+      <?= trunk_render_pagination($prodPg) ?>
     </div>
   </div>
 </section>

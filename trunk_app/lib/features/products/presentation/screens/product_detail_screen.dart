@@ -405,52 +405,59 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                         ),
                         child: Row(
                           children: [
-                            Container(
-                              width: 44,
-                              height: 44,
-                              decoration: BoxDecoration(
-                                color: AppColors.primary.withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              clipBehavior: Clip.antiAlias,
-                              child: (p.vendorLogo != null && p.vendorLogo!.isNotEmpty)
-                                  ? CachedNetworkImage(
-                                      imageUrl: p.vendorLogo!,
-                                      fit: BoxFit.cover,
-                                      errorWidget: (_, __, ___) => const Icon(Icons.storefront, color: AppColors.primary),
-                                    )
-                                  : const Icon(Icons.storefront, color: AppColors.primary),
-                            ),
-                            const SizedBox(width: 12),
                             Expanded(
                               child: InkWell(
+                                borderRadius: BorderRadius.circular(10),
                                 onTap: (p.vendorId != null && p.vendorId! > 0)
                                     ? () => context.push('/seller-store/${p.vendorId}')
                                     : null,
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                child: Row(
                                   children: [
-                                    Row(
-                                      children: [
-                                        Flexible(
-                                          child: Text(
-                                            p.vendorName ?? 'TRUNK Official',
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w700,
-                                              fontSize: 14,
-                                            ),
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        const Icon(Icons.verified, size: 15, color: AppColors.success),
-                                      ],
+                                    Container(
+                                      width: 44,
+                                      height: 44,
+                                      decoration: BoxDecoration(
+                                        color: AppColors.primary.withOpacity(0.1),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      clipBehavior: Clip.antiAlias,
+                                      child: (p.vendorLogo != null && p.vendorLogo!.isNotEmpty)
+                                          ? CachedNetworkImage(
+                                              imageUrl: p.vendorLogo!,
+                                              fit: BoxFit.cover,
+                                              errorWidget: (_, __, ___) => const Icon(Icons.storefront, color: AppColors.primary),
+                                            )
+                                          : const Icon(Icons.storefront, color: AppColors.primary),
                                     ),
-                                    Text(
-                                      (p.vendorId != null && p.vendorId! > 0)
-                                          ? 'Tap to visit store & see all products'
-                                          : 'Verified Made in Nepal Store',
-                                      style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Flexible(
+                                                child: Text(
+                                                  p.vendorName ?? 'TRUNK Official',
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.w700,
+                                                    fontSize: 14,
+                                                  ),
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 4),
+                                              const Icon(Icons.verified, size: 15, color: AppColors.success),
+                                            ],
+                                          ),
+                                          Text(
+                                            (p.vendorId != null && p.vendorId! > 0)
+                                                ? 'Tap to visit store & see all products'
+                                                : 'Verified Made in Nepal Store',
+                                            style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ],
                                 ),

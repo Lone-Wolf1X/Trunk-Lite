@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/../config/helpers.php';
+require_once __DIR__ . '/../includes/pagination_helper.php';
 require_admin();
 
 $pdo = db();
@@ -222,6 +223,9 @@ foreach ($parents as $p) {
     }
 }
 
+$catPage = trunk_paginate(count($treeRows), (int) ($_GET['page'] ?? 1), 20);
+$pagedTreeRows = array_slice($treeRows, $catPage['offset'], $catPage['per_page']);
+
 $pageTitle = 'Categories — TRUNK Admin';
 require __DIR__ . '/../includes/header.php';
 ?>
@@ -381,7 +385,7 @@ require __DIR__ . '/../includes/header.php';
                 </tr>
               </thead>
               <tbody>
-                <?php foreach ($treeRows as $c): ?>
+                <?php foreach ($pagedTreeRows as $c): ?>
                   <?php
                     $isChild = ($c['_depth'] ?? 0) > 0;
                     $catJson = htmlspecialchars((string) json_encode([
@@ -466,6 +470,7 @@ require __DIR__ . '/../includes/header.php';
               </tbody>
             </table>
           </div>
+          <?= trunk_render_pagination($catPage) ?>
         </div>
       </div>
     </div>

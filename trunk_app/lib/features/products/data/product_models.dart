@@ -205,7 +205,9 @@ class Product {
       description: json['description'] as String?,
       gender: json['gender'] as String?,
       paymentMode: json['payment_mode'] as String?,
-      vendorId: (json['vendor_id'] as num?)?.toInt(),
+      vendorId: json['vendor_id'] is num
+          ? (json['vendor_id'] as num).toInt()
+          : int.tryParse(json['vendor_id']?.toString() ?? ''),
       vendorName: json['vendor_name'] as String?,
       vendorLogo: AppHelpers.imageUrl(json['vendor_logo'] as String?),
       pricingType: (json['pricing_type'] ?? 'fixed') as String,

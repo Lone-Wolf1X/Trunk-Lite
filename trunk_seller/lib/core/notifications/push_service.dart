@@ -91,6 +91,7 @@ class PushService {
 
     final androidPlugin = _localNotifs
         .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    await androidPlugin?.requestNotificationsPermission();
     await androidPlugin?.createNotificationChannel(_channel);
   }
 

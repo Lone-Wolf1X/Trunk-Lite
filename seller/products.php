@@ -3,6 +3,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/../config/helpers.php';
 require_once __DIR__ . '/../includes/pricing_helpers.php';
 require_once __DIR__ . '/../includes/bulk_validator.php';
+require_once __DIR__ . '/../includes/emoji_helper.php';
+require_once __DIR__ . '/../includes/pagination_helper.php';
 require_seller();
 
 $pdo = db();
@@ -42,6 +44,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         log_audit('seller', $vid, 'seller_submit_product', "Submitted product #{$pid} ({$pRow['name']}) for review", 'product', $pid);
         flash('success', "'{$pRow['name']}' submitted for Admin review!");
         redirect('products.php?status=pending');
+    }
+
+    if ($action === 'request_category') {
+        $catId = (int) ($_POST['category_id'] ?? 0);
+        $prodId = !empty($_POST['product_id']) ? (int) $_POST['product_id'] : null;
+        $note = trim((string) ($_POST['seller_note'] ?? ''));
+        $detectedReason = trim((string) ($_POST['detected_reason'] ?? ''));
+        if ($catId <= 0) {
+            flash('error', 'Please select a valid category to request.');
+            redirect('products.php?status=needs_review');
+        }
+        $docPath = null;
+        if (!empty($_FILES['document']['tmp_name']) && ($_FILES['document']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+            $ext = strtolower(pathinfo((string) $_FILES['document']['name'], PATHINFO_EXTENSION));
+            if (in_array($ext, ['pdf', 'jpg', 'jpeg', 'png', 'webp'], true)) {
+                $dir = dirname(__DIR__) . '/assets/uploads/kyc';
+                if (!is_dir($dir)) {
+                    @mkdir($dir, 0775, true);
+                }
+                $fname = 'catreq_' . $vid . '_' . date('Ymd_His') . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
+                if (move_uploaded_file($_FILES['document']['tmp_name'], $dir . '/' . $fname)) {
+                    $docPath = 'assets/uploads/kyc/' . $fname;
+                }
+            }
+        }
+
+        $existingReq = $pdo->prepare('SELECT request_id FROM vendor_category_requests WHERE vendor_id = ? AND category_id = ? AND status IN ("pending","needs_info") LIMIT 1');
+        $existingReq->execute([$vid, $catId]);
+        $exId = (int) $existingReq->fetchColumn();
+        if ($exId > 0) {
+            $pdo->prepare('UPDATE vendor_category_requests SET status = "pending", seller_note = COALESCE(NULLIF(?, ""), seller_note), document_path = COALESCE(?, document_path) WHERE request_id = ?')
+                ->execute([$note, $docPath, $exId]);
+            flash('success', 'Category request updated and sent to Admin.');
+        } else {
+            $pdo->prepare(
+                'INSERT INTO vendor_category_requests (vendor_id, category_id, product_id, detected_reason, status, seller_note, document_path)
+                 VALUES (?, ?, ?, ?, "pending", ?, ?)'
+            )->execute([$vid, $catId, $prodId, $detectedReason !== '' ? $detectedReason : null, $note !== '' ? $note : null, $docPath]);
+            notify_panel('admin', null, 'category_request', 'New Category Request', "{$vName} requested category assignment.", '/admin/category-requests.php');
+            flash('success', 'Category assignment request sent to Admin!');
+        }
+        redirect('products.php?status=needs_review');
     }
 
     if ($action === 'edit_pricing') {
@@ -109,14 +153,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$statusFilter = in_array($_GET['status'] ?? '', ['all', 'draft', 'returned', 'pending', 'approved', 'rejected'], true)
+$statusFilter = in_array($_GET['status'] ?? '', ['all', 'draft', 'returned', 'pending', 'approved', 'rejected', 'needs_review'], true)
     ? (string) $_GET['status']
     : 'all';
 $q = trim((string) ($_GET['q'] ?? ''));
 
 $cntStmt = $pdo->prepare('SELECT approval_status, COUNT(*) AS cnt FROM products WHERE vendor_id = ? GROUP BY approval_status');
 $cntStmt->execute([$vid]);
-$statusCounts = ['all' => 0, 'draft' => 0, 'returned' => 0, 'pending' => 0, 'approved' => 0, 'rejected' => 0];
+$statusCounts = ['all' => 0, 'draft' => 0, 'returned' => 0, 'pending' => 0, 'approved' => 0, 'rejected' => 0, 'needs_review' => 0];
 foreach ($cntStmt->fetchAll() as $cr) {
     $stKey = (string) $cr['approval_status'];
     if (isset($statusCounts[$stKey])) {
@@ -124,27 +168,56 @@ foreach ($cntStmt->fetchAll() as $cr) {
         $statusCounts['all'] += (int) $cr['cnt'];
     }
 }
+$nrStmt = $pdo->prepare('SELECT COUNT(*) FROM products WHERE vendor_id = ? AND bulk_review_flag != "none"');
+$nrStmt->execute([$vid]);
+$statusCounts['needs_review'] = (int) $nrStmt->fetchColumn();
 
-$sql = 'SELECT p.*, c.name AS cat_name,
-               (SELECT COALESCE(pi.thumb_url, pi.image_path) FROM product_images pi WHERE pi.product_id = p.product_id ORDER BY pi.is_primary DESC, pi.sort_order ASC LIMIT 1) AS thumb
-        FROM products p
-        JOIN categories c ON p.category_id = c.category_id
-        WHERE p.vendor_id = ?';
+$where = ' WHERE p.vendor_id = ?';
 $params = [$vid];
-if ($statusFilter !== 'all') {
-    $sql .= ' AND p.approval_status = ?';
+if ($statusFilter === 'needs_review') {
+    $where .= ' AND p.bulk_review_flag != "none"';
+} elseif ($statusFilter !== 'all') {
+    $where .= ' AND p.approval_status = ?';
     $params[] = $statusFilter;
 }
 if ($q !== '') {
-    $sql .= ' AND (p.name LIKE ? OR p.sku LIKE ?)';
+    $where .= ' AND (p.name LIKE ? OR p.sku LIKE ?)';
     $like = '%' . $q . '%';
     $params[] = $like;
     $params[] = $like;
 }
-$sql .= ' ORDER BY FIELD(p.approval_status, "returned", "draft", "rejected", "pending", "approved"), p.product_id DESC';
+
+$totalStmt = $pdo->prepare('SELECT COUNT(*) FROM products p' . $where);
+$totalStmt->execute($params);
+$sellerPg = trunk_paginate((int) $totalStmt->fetchColumn(), (int) ($_GET['page'] ?? 1), 20);
+
+$sql = 'SELECT p.*, c.name AS cat_name, sc.name AS suggested_cat_name,
+               (SELECT COALESCE(pi.thumb_url, pi.image_path) FROM product_images pi WHERE pi.product_id = p.product_id ORDER BY pi.is_primary DESC, pi.sort_order ASC LIMIT 1) AS thumb
+        FROM products p
+        JOIN categories c ON p.category_id = c.category_id
+        LEFT JOIN categories sc ON p.suggested_category_id = sc.category_id'
+    . $where
+    . ' ORDER BY FIELD(p.approval_status, "returned", "draft", "rejected", "pending", "approved"), p.product_id DESC LIMIT '
+    . (int) $sellerPg['per_page'] . ' OFFSET ' . (int) $sellerPg['offset'];
 $pStmt = $pdo->prepare($sql);
 $pStmt->execute($params);
 $products = $pStmt->fetchAll();
+
+$catRequests = [];
+try {
+    $crStmt = $pdo->prepare(
+        'SELECT r.*, c.name AS category_name
+         FROM vendor_category_requests r
+         JOIN categories c ON c.category_id = r.category_id
+         WHERE r.vendor_id = ?
+         ORDER BY r.request_id DESC
+         LIMIT 10'
+    );
+    $crStmt->execute([$vid]);
+    $catRequests = $crStmt->fetchAll(PDO::FETCH_ASSOC);
+} catch (Throwable $e) {
+    $catRequests = [];
+}
 
 $tiersByProd = [];
 $tStmt = $pdo->prepare('SELECT * FROM pricing_tiers WHERE vendor_id = ? ORDER BY min_qty ASC');
@@ -180,6 +253,7 @@ require __DIR__ . '/../includes/header.php';
             'pending' => ['Pending Review', 'bg-warning text-dark'],
             'approved' => ['Approved (Live)', 'bg-success'],
             'rejected' => ['Rejected', 'bg-danger'],
+            'needs_review' => ['Unassigned / Stock Review', 'bg-dark'],
           ];
           foreach ($tabMeta as $sk => [$sLabel, $sBadge]):
         ?>
@@ -195,6 +269,47 @@ require __DIR__ . '/../includes/header.php';
         <button type="submit" class="btn btn-trunk-outline btn-sm">Search</button>
       </form>
     </div>
+
+    <?php if ($statusFilter === 'needs_review' || $catRequests): ?>
+      <div class="bg-white border rounded-4 p-3 p-md-4 shadow-sm mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+          <h2 class="h6 fw-bold mb-0"><i class="bi bi-folder-check text-primary me-1"></i>Category Assignment Requests &amp; Admin Comments</h2>
+          <span class="small text-muted">Unassigned products from bulk upload are auto-detected below.</span>
+        </div>
+        <?php if (!$catRequests): ?>
+          <p class="small text-muted mb-0">No category requests sent yet. Click <strong>Request Category Assign</strong> on any flagged product below.</p>
+        <?php else: ?>
+          <div class="row g-2">
+            <?php foreach ($catRequests as $cr):
+              $crSt = (string) $cr['status'];
+              $crBadge = $crSt === 'approved' ? 'bg-success' : ($crSt === 'rejected' ? 'bg-danger' : ($crSt === 'needs_info' ? 'bg-info text-dark' : 'bg-warning text-dark'));
+            ?>
+              <div class="col-md-6">
+                <div class="border rounded-3 p-2 bg-light small">
+                  <div class="d-flex justify-content-between align-items-center">
+                    <strong><?= e((string) $cr['category_name']) ?></strong>
+                    <span class="badge <?= $crBadge ?> text-uppercase"><?= e(str_replace('_', ' ', $crSt)) ?></span>
+                  </div>
+                  <?php if (!empty($cr['admin_comment'])): ?>
+                    <div class="text-dark mt-1"><strong>Admin:</strong> <?= e((string) $cr['admin_comment']) ?></div>
+                  <?php endif; ?>
+                  <?php if ($crSt === 'needs_info'): ?>
+                    <form method="post" action="products.php?status=needs_review" enctype="multipart/form-data" class="mt-2 d-flex flex-wrap gap-1 align-items-center">
+                      <?= csrf_field() ?>
+                      <input type="hidden" name="action" value="request_category">
+                      <input type="hidden" name="category_id" value="<?= (int) $cr['category_id'] ?>">
+                      <input type="text" name="seller_note" placeholder="Reply to Admin..." class="form-control form-control-sm" style="max-width:170px;">
+                      <input type="file" name="document" accept=".pdf,.jpg,.jpeg,.png,.webp" class="form-control form-control-sm" style="max-width:180px;">
+                      <button type="submit" class="btn btn-trunk btn-sm py-0 px-2">Resubmit</button>
+                    </form>
+                  <?php endif; ?>
+                </div>
+              </div>
+            <?php endforeach; ?>
+          </div>
+        <?php endif; ?>
+      </div>
+    <?php endif; ?>
 
     <div class="bg-white border rounded-4 p-3 p-md-4 shadow-sm">
       <?php if (!$products): ?>
@@ -220,17 +335,44 @@ require __DIR__ . '/../includes/header.php';
                 <tr>
                   <td>
                     <div class="d-flex align-items-center gap-2">
-                      <img src="../<?= e($p['thumb'] ?: 'assets/images/banner.png') ?>" class="rounded-2 border" width="46" height="46" style="object-fit:cover;" alt="">
+                      <?php
+                        $sMedia = $p;
+                        if (!empty($sMedia['thumb'])) {
+                            $sMedia['thumb'] = '../' . ltrim((string) $sMedia['thumb'], '/');
+                        }
+                      ?>
+                      <div class="rounded-2 border overflow-hidden flex-shrink-0" style="width:46px;height:46px;">
+                        <?= trunk_render_product_media($sMedia, 'w-100 h-100 object-fit-cover', 'sm') ?>
+                      </div>
                       <div>
                         <div class="fw-bold"><?= e($p['name']) ?></div>
                         <div class="text-muted" style="font-size:.74rem;"><?= e($p['sku']) ?></div>
+                        <?php if (!empty($p['bulk_review_flag']) && $p['bulk_review_flag'] !== 'none'): ?>
+                          <div class="text-warning-emphasis" style="font-size:.72rem;">
+                            <span class="badge bg-warning text-dark me-1"><?= e(str_replace('_', ' ', (string) $p['bulk_review_flag'])) ?></span>
+                            <?= e((string) ($p['bulk_review_note'] ?? '')) ?>
+                          </div>
+                        <?php endif; ?>
                         <?php if (in_array($p['approval_status'], ['returned', 'rejected'], true) && !empty($p['rejection_reason'])): ?>
                           <div class="<?= $p['approval_status'] === 'returned' ? 'text-warning-emphasis' : 'text-danger' ?>" style="font-size:.74rem;">Note: <?= e($p['rejection_reason']) ?></div>
                         <?php endif; ?>
                       </div>
                     </div>
                   </td>
-                  <td><?= e($p['cat_name']) ?></td>
+                  <td>
+                    <div><?= e($p['cat_name']) ?></div>
+                    <?php if (!empty($p['suggested_cat_name']) && in_array($p['bulk_review_flag'] ?? 'none', ['unassigned_category', 'both'], true)): ?>
+                      <div class="text-primary" style="font-size:.72rem;">Auto-detected: <?= e((string) $p['suggested_cat_name']) ?></div>
+                      <form method="post" action="products.php?status=needs_review" class="mt-1">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="action" value="request_category">
+                        <input type="hidden" name="category_id" value="<?= (int) $p['suggested_category_id'] ?>">
+                        <input type="hidden" name="product_id" value="<?= $pid ?>">
+                        <input type="hidden" name="detected_reason" value="<?= e((string) ($p['bulk_review_note'] ?? 'Auto-detected from bulk upload')) ?>">
+                        <button type="submit" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size:.7rem;">Request Category Assign</button>
+                      </form>
+                    <?php endif; ?>
+                  </td>
                   <td>
                     <div class="fw-semibold"><?= money($p['price_npr']) ?></div>
                     <div class="d-flex gap-1 mt-1">
@@ -268,6 +410,7 @@ require __DIR__ . '/../includes/header.php';
             </tbody>
           </table>
         </div>
+        <?= trunk_render_pagination($sellerPg) ?>
       <?php endif; ?>
     </div>
   </div>

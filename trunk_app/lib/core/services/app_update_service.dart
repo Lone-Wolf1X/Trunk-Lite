@@ -101,6 +101,16 @@ class AppUpdateService {
     final (installed, release) = await fetchUpdateStatus();
     if (!context.mounted) return;
 
+    if (!kIsWeb && Platform.isIOS) {
+      if (manual) {
+        AppHelpers.showSnackBar(
+          context,
+          'You are on iOS (v${installed.versionName} • Build ${installed.versionCode}). Updates are delivered via Xcode / TestFlight.',
+        );
+      }
+      return;
+    }
+
     if (release == null) {
       if (manual) {
         AppHelpers.showSnackBar(context, 'Could not reach update server. Please try again later.', isError: true);
