@@ -12,16 +12,22 @@ import '../../features/checkout/presentation/screens/checkout_screen.dart';
 import '../../features/checkout/presentation/screens/order_success_screen.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
 import '../../features/notifications/presentation/screens/notifications_screen.dart';
+import '../../features/orders/presentation/screens/invoice_viewer_screen.dart';
 import '../../features/orders/presentation/screens/order_detail_screen.dart';
 import '../../features/orders/presentation/screens/orders_screen.dart';
 import '../../features/orders/presentation/screens/pay_order_screen.dart';
+import '../../features/orders/presentation/screens/write_review_screen.dart';
 import '../../features/products/presentation/screens/campaign_detail_screen.dart';
 import '../../features/products/presentation/screens/product_detail_screen.dart';
+import '../../features/products/presentation/screens/search_screen.dart';
+import '../../features/products/presentation/screens/seller_chat_screen.dart';
+import '../../features/products/presentation/screens/seller_store_screen.dart';
 import '../../features/products/presentation/screens/shop_screen.dart';
 import '../../features/profile/presentation/screens/address_book_screen.dart';
 import '../../features/profile/presentation/screens/change_password_screen.dart';
 import '../../features/profile/presentation/screens/edit_profile_screen.dart';
 import '../../features/profile/presentation/screens/profile_screen.dart';
+import '../../features/profile/presentation/screens/rewards_vouchers_screen.dart';
 import '../../features/settings/about_screen.dart';
 import '../../features/wishlist/presentation/screens/wishlist_screen.dart';
 import '../../shared/widgets/placeholder_screen.dart';
@@ -49,6 +55,8 @@ class AppRouter {
             loc == '/admin/login';
 
         if (loc == '/onboarding') {
+          final isPreview = state.uri.queryParameters['preview'] == '1';
+          if (isPreview) return null;
           return authProvider.onboardingSeen ? '/' : null;
         }
 
@@ -122,10 +130,12 @@ class AppRouter {
 
         // Customer storefront & account
         GoRoute(path: '/', builder: (_, __) => const HomeScreen()),
+        GoRoute(path: '/search', builder: (_, __) => const SearchScreen()),
         GoRoute(
           path: '/shop',
           builder: (_, state) => ShopScreen(
             initialCategory: state.uri.queryParameters['category'],
+            initialQuery: state.uri.queryParameters['q'],
           ),
         ),
         GoRoute(
@@ -138,6 +148,19 @@ class AppRouter {
           path: '/campaign/:slug',
           builder: (_, state) => CampaignDetailScreen(
             slug: state.pathParameters['slug'] ?? '',
+          ),
+        ),
+        GoRoute(
+          path: '/seller-store/:id',
+          builder: (_, state) => SellerStoreScreen(
+            vendorId: int.tryParse(state.pathParameters['id'] ?? '') ?? 0,
+          ),
+        ),
+        GoRoute(
+          path: '/seller-store/:id/chat',
+          builder: (_, state) => SellerChatScreen(
+            vendorId: int.tryParse(state.pathParameters['id'] ?? '') ?? 0,
+            productId: int.tryParse(state.uri.queryParameters['product_id'] ?? ''),
           ),
         ),
         GoRoute(path: '/cart', builder: (_, __) => const CartScreen()),
@@ -159,6 +182,12 @@ class AppRouter {
           ),
         ),
         GoRoute(
+          path: '/order/:id/invoice',
+          builder: (_, state) => InvoiceViewerScreen(
+            orderId: int.tryParse(state.pathParameters['id'] ?? '') ?? 0,
+          ),
+        ),
+        GoRoute(
           path: '/order/:id/pay',
           builder: (_, state) => PayOrderScreen(
             orderId: int.tryParse(state.pathParameters['id'] ?? '') ?? 0,
@@ -166,7 +195,16 @@ class AppRouter {
             totalNpr: double.tryParse(state.uri.queryParameters['total'] ?? ''),
           ),
         ),
+        GoRoute(
+          path: '/review/:productId',
+          builder: (_, state) => WriteReviewScreen(
+            productId: int.tryParse(state.pathParameters['productId'] ?? '') ?? 0,
+            productName: state.uri.queryParameters['name'],
+            orderId: int.tryParse(state.uri.queryParameters['orderId'] ?? ''),
+          ),
+        ),
         GoRoute(path: '/profile', builder: (_, __) => const ProfileScreen()),
+        GoRoute(path: '/rewards', builder: (_, __) => const RewardsVouchersScreen()),
         GoRoute(path: '/profile/edit', builder: (_, __) => const EditProfileScreen()),
         GoRoute(path: '/profile/change-password', builder: (_, __) => const ChangePasswordScreen()),
         GoRoute(path: '/addresses', builder: (_, __) => const AddressBookScreen()),

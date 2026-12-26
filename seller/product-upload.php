@@ -3,12 +3,17 @@ declare(strict_types=1);
 require_once __DIR__ . '/../config/helpers.php';
 require_once __DIR__ . '/../includes/image_helper.php';
 require_once __DIR__ . '/../includes/pricing_helpers.php';
+require_once __DIR__ . '/../includes/delivery_helpers.php';
 require_once __DIR__ . '/../includes/bulk_validator.php';
 require_seller();
 
 $pdo = db();
 $vid = (int) $_SESSION['vendor_id'];
 $vName = (string) ($_SESSION['vendor_name'] ?? 'Seller');
+$allZones = [];
+try {
+    $allZones = $pdo->query('SELECT zone_id, label, province, district FROM delivery_zones WHERE is_allowed = 1 ORDER BY province ASC, label ASC')->fetchAll(PDO::FETCH_ASSOC);
+} catch (Throwable $e) {}
 
 $assignedCats = get_vendor_allowed_categories($pdo, $vid);
 $taxDefaults = resolve_seller_tax($pdo, $vid, '');
@@ -103,9 +108,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $gender = in_array($_POST['gender'] ?? '', ['men', 'women', 'unisex'], true) ? (string) $_POST['gender'] : 'unisex';
         $desc = trim((string) ($_POST['description'] ?? ''));
 
-        if ($name === '' || $price <= 0) {
-            flash('error', 'Product Name and a valid Price are required.');
+        if ($name === '') {
+            flash('error', 'Product Name is required even for a draft.');
             redirect($isEdit ? ('product-upload.php?edit=' . $editPid) : 'product-upload.php');
+        }
+        if ($submitMode !== 'draft') {
+            if ($price <= 0) {
+                flash('error', 'A valid Price (> 0) is required before submitting for review.');
+                redirect($isEdit ? ('product-upload.php?edit=' . $editPid) : 'product-upload.php');
+            }
+            if ($desc === '') {
+                flash('error', 'Product Description is required before submitting for review.');
+                redirect($isEdit ? ('product-upload.php?edit=' . $editPid) : 'product-upload.php');
+            }
         }
         if ($offerPrice !== null && $offerPrice >= $price) {
             flash('error', 'Offer price must be less than selling price.');
@@ -193,6 +208,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ->execute([$pid]);
             }
 
+            $deliveryScope = ($_POST['delivery_scope'] ?? 'global') === 'zones_only' ? 'zones_only' : 'global';
+            $deliveryZoneIds = is_array($_POST['delivery_zone_ids'] ?? null) ? $_POST['delivery_zone_ids'] : [];
+            save_product_delivery_zones($pdo, $pid, $deliveryScope, $deliveryZoneIds);
+
             if (!$isEdit) {
                 $pdo->prepare('INSERT INTO inventory_logs (product_id, vendor_id, change_type, quantity_before, quantity_change, quantity_after, reason, created_by) VALUES (?, ?, "restock", 0, ?, ?, "Initial stock", ?)')
                     ->execute([$pid, $vid, $stock, $stock, (int) $_SESSION['vendor_user_id']]);
@@ -235,6 +254,8 @@ if ($editId > 0) {
     $trStmt->execute([$editId]);
     $editTiers = $trStmt->fetchAll();
 }
+$editZoneIds = $editProduct ? get_product_delivery_zone_ids($pdo, (int) $editProduct['product_id']) : [];
+$editDeliveryScope = (string) ($editProduct['delivery_scope'] ?? 'global');
 
 $activeTab = (!$editProduct && ($_GET['tab'] ?? '') === 'bulk') ? 'bulk' : 'single';
 $pageTitle = ($editProduct ? 'Edit Product: ' . $editProduct['name'] : 'Upload Products') . ' — TRUNK Seller';
@@ -453,6 +474,36 @@ require __DIR__ . '/../includes/header.php';
                   <input type="file" name="images[]" id="spImages" multiple accept="image/jpeg,image/png,image/webp" class="form-control rounded-3">
                   <div id="spImgPreview" class="d-flex flex-wrap gap-2 mt-3"></div>
                 </div>
+
+                <!-- Card 4: Delivery Scope (All Nepal Default / Future Zone Config) -->
+                <div class="bg-white border rounded-4 p-4 shadow-sm">
+                  <h2 class="h6 fw-bold mb-1">4. Delivery Coverage (All Nepal Default)</h2>
+                  <p class="small text-muted mb-3">By default, products ship across <strong>All Nepal (Global)</strong>. You can pre-configure specific zones below for future logistics enforcement.</p>
+                  <div class="d-flex flex-wrap gap-3 mb-2">
+                    <label class="form-check-label small fw-semibold d-flex align-items-center gap-2">
+                      <input type="radio" name="delivery_scope" value="global" class="form-check-input spScopeRadio" <?= $editDeliveryScope !== 'zones_only' ? 'checked' : '' ?>> Global — All Nepal (Default)
+                    </label>
+                    <label class="form-check-label small fw-semibold d-flex align-items-center gap-2">
+                      <input type="radio" name="delivery_scope" value="zones_only" class="form-check-input spScopeRadio" <?= $editDeliveryScope === 'zones_only' ? 'checked' : '' ?>> Specific Zones Only
+                    </label>
+                  </div>
+                  <div id="spZonesPicker" class="border rounded-3 p-3 bg-light <?= $editDeliveryScope === 'zones_only' ? '' : 'd-none' ?>" style="max-height:180px;overflow:auto;">
+                    <?php if (!$allZones): ?>
+                      <div class="small text-muted">No custom delivery zones configured by Admin yet. Product will default to Global All Nepal.</div>
+                    <?php else: ?>
+                      <div class="row g-2">
+                        <?php foreach ($allZones as $zn): ?>
+                          <div class="col-md-6">
+                            <label class="form-check-label small d-flex align-items-center gap-2">
+                              <input type="checkbox" name="delivery_zone_ids[]" value="<?= (int) $zn['zone_id'] ?>" class="form-check-input" <?= in_array((int) $zn['zone_id'], $editZoneIds, true) ? 'checked' : '' ?>>
+                              <span><?= e((string) $zn['label']) ?> <span class="text-muted">(<?= e((string) $zn['province']) ?>)</span></span>
+                            </label>
+                          </div>
+                        <?php endforeach; ?>
+                      </div>
+                    <?php endif; ?>
+                  </div>
+                </div>
               </div>
 
               <!-- Sticky Right Summary & Publish Box -->
@@ -583,6 +634,10 @@ document.addEventListener('DOMContentLoaded', function () {
   updatePayout();
 
   const imgInput = document.getElementById('spImages');
+  document.querySelectorAll('.spScopeRadio').forEach(r => r.addEventListener('change', () => {
+    const chosen = document.querySelector('.spScopeRadio:checked');
+    document.getElementById('spZonesPicker')?.classList.toggle('d-none', chosen?.value !== 'zones_only');
+  }));
   const imgPrev = document.getElementById('spImgPreview');
   imgInput?.addEventListener('change', function () {
     imgPrev.innerHTML = '';

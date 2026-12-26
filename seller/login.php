@@ -172,6 +172,11 @@ require __DIR__ . '/../includes/header.php';
       <div class="text-center small text-muted mt-3">
         Want to sell on TRUNK? <a href="onboarding.php" class="fw-semibold">Apply &amp; Submit KYC</a>
       </div>
+      <hr class="my-3">
+      <div class="d-flex justify-content-between align-items-center small">
+        <a href="../index.php" class="text-decoration-none text-muted"><i class="bi bi-arrow-left me-1"></i>Back to Homepage</a>
+        <a href="../customer-login.php" class="text-decoration-none fw-semibold" style="color:var(--trunk-emerald);">Customer Login &rarr;</a>
+      </div>
     </div>
   </div>
 </section>

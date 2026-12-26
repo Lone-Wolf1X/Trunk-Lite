@@ -39,7 +39,15 @@ require __DIR__ . '/../includes/header.php';
         <h2 id="sellers" class="h6 fw-bold text-dark">5. Seller Obligations, Commissions &amp; Liability</h2>
         <p>Sellers are responsible for product authenticity, stock accuracy, and timely dispatch. Platform commissions apply per category and settlements are processed manually with proof upload. TRUNK's liability is limited to the order value.</p>
 
-        <h2 id="law" class="h6 fw-bold text-dark">6. Governing Law &amp; Contact</h2>
+        <h2 id="vouchers" class="h6 fw-bold text-dark">6. Vouchers, Promo Codes &amp; Loyalty Points</h2>
+        <ul>
+          <li><strong>Voucher Collection &amp; Eligibility:</strong> Customers must collect a voucher in the app before applying it at checkout. Vouchers only apply to participating seller products and are subject to minimum spend, date windows, payment-mode rules (e.g., Prepayment Only / COD Only), and customer eligibility (e.g., First Order or Daily Streak).</li>
+          <li><strong>Single Use &amp; Non-Transferable:</strong> Each voucher is limited to one redemption per customer unless stated otherwise and cannot be exchanged for cash.</li>
+          <li><strong>Daily Login Streak &amp; Points:</strong> First-time verified login grants 1,000 welcome points; daily check-ins earn 100 base points with a 2&times; consecutive streak multiplier (capped daily). Points convert at <strong>1,000 points = NPR 1</strong> and can only be redeemed on eligible targeted products.</li>
+          <li><strong>Abuse &amp; Cancellation:</strong> TRUNK reserves the right to cancel orders or revoke points/vouchers in case of duplicate accounts, fraudulent check-ins, or abuse.</li>
+        </ul>
+
+        <h2 id="law" class="h6 fw-bold text-dark">7. Governing Law &amp; Contact</h2>
         <p>These terms are governed by the laws of Nepal, with exclusive jurisdiction in the courts of Nepal. For disputes or grievances (15-day SLA), contact us via <a href="contact.php">Contact &amp; Grievance</a>.</p>
       </div>
     </div>

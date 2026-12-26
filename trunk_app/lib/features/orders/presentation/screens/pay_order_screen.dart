@@ -253,8 +253,30 @@ class _PayOrderScreenState extends State<PayOrderScreen> {
     final totalNpr = _order?.totalNpr ?? widget.totalNpr ?? 0.0;
     final payStatus = _order?.paymentStatus ?? 'awaiting_proof';
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Pay & Upload Proof')),
+    return PopScope(
+      canPop: false,
+      onPopInvoked: (didPop) {
+        if (didPop) return;
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go('/order/${widget.orderId}');
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Pay & Upload Proof'),
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: () {
+              if (context.canPop()) {
+                context.pop();
+              } else {
+                context.go('/order/${widget.orderId}');
+              }
+            },
+          ),
+        ),
       body: _loading
           ? const LoadingIndicator()
           : _loadError != null
@@ -613,6 +635,7 @@ class _PayOrderScreenState extends State<PayOrderScreen> {
                     ],
                   ),
                 ),
+      ),
     );
   }
 }

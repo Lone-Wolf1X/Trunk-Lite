@@ -15,7 +15,55 @@ function default_delivery_fee(): float
 
 function is_delivery_restricted_to_zones(): bool
 {
-    return setting('restrict_delivery_to_zones', '1') === '1';
+    return setting('restrict_delivery_to_zones', '0') === '1';
+}
+
+function is_product_delivery_zones_enforced(): bool
+{
+    return setting('enforce_product_delivery_zones', '0') === '1';
+}
+
+function is_seller_order_delegation_enabled(): bool
+{
+    return setting('delegate_orders_to_sellers', '0') === '1';
+}
+
+function get_product_delivery_zone_ids(PDO $pdo, int $productId): array
+{
+    if ($productId <= 0) {
+        return [];
+    }
+    try {
+        $st = $pdo->prepare('SELECT zone_id FROM product_delivery_zones WHERE product_id = ?');
+        $st->execute([$productId]);
+        return array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
+    } catch (Throwable $e) {
+        return [];
+    }
+}
+
+function save_product_delivery_zones(PDO $pdo, int $productId, string $scope, array $zoneIds): void
+{
+    if ($productId <= 0) {
+        return;
+    }
+    $cleanScope = $scope === 'zones_only' ? 'zones_only' : 'global';
+    try {
+        $pdo->prepare('UPDATE products SET delivery_scope = ? WHERE product_id = ?')
+            ->execute([$cleanScope, $productId]);
+        $pdo->prepare('DELETE FROM product_delivery_zones WHERE product_id = ?')
+            ->execute([$productId]);
+        if ($cleanScope === 'zones_only' && $zoneIds) {
+            $ins = $pdo->prepare('INSERT IGNORE INTO product_delivery_zones (product_id, zone_id) VALUES (?, ?)');
+            foreach (array_unique(array_map('intval', $zoneIds)) as $zid) {
+                if ($zid > 0) {
+                    $ins->execute([$productId, $zid]);
+                }
+            }
+        }
+    } catch (Throwable $e) {
+        error_log('save_product_delivery_zones error: ' . $e->getMessage());
+    }
 }
 
 function canonical_location_variants(PDO $pdo, string $province, string $district = '', string $municipality = ''): array
@@ -147,12 +195,43 @@ function is_zone_free_date_active(array $zone): bool
     return true;
 }
 
-function calculate_delivery_quote(PDO $pdo, float $subtotal, string $province, string $district = '', string $municipality = ''): array
+function calculate_delivery_quote(PDO $pdo, float $subtotal, string $province, string $district = '', string $municipality = '', array $productIds = []): array
 {
     $subtotal = max(0.0, round($subtotal, 2));
     $globalThreshold = global_free_delivery_threshold();
     $restricted = is_delivery_restricted_to_zones();
     $zone = trim($province) !== '' ? find_matching_delivery_zone($pdo, $province, $district, $municipality) : null;
+
+    if (is_product_delivery_zones_enforced() && trim($province) !== '' && $productIds) {
+        $pids = array_values(array_unique(array_filter(array_map('intval', $productIds), static fn (int $v): bool => $v > 0)));
+        if ($pids) {
+            try {
+                $in = implode(',', array_fill(0, count($pids), '?'));
+                $pSt = $pdo->prepare("SELECT product_id, name, delivery_scope FROM products WHERE product_id IN ({$in})");
+                $pSt->execute($pids);
+                $matchedZoneId = $zone ? (int) $zone['zone_id'] : 0;
+                foreach ($pSt->fetchAll(PDO::FETCH_ASSOC) as $pr) {
+                    if (($pr['delivery_scope'] ?? 'global') === 'zones_only') {
+                        $allowedIds = get_product_delivery_zone_ids($pdo, (int) $pr['product_id']);
+                        if ($matchedZoneId <= 0 || !in_array($matchedZoneId, $allowedIds, true)) {
+                            return [
+                                'deliverable'        => false,
+                                'location_selected'  => true,
+                                'fee'                => 0.0,
+                                'is_free'            => false,
+                                'threshold'          => $globalThreshold,
+                                'remaining_for_free' => 0.0,
+                                'reason'             => '"' . $pr['name'] . '" is not deliverable to this location.',
+                                'zone'               => $zone,
+                            ];
+                        }
+                    }
+                }
+            } catch (Throwable $e) {
+                // Keep checkout smooth if column not migrated yet
+            }
+        }
+    }
 
     if ($restricted) {
         if (trim($province) === '') {

@@ -172,6 +172,9 @@ require __DIR__ . '/includes/header.php';
             <?php endif; ?>
             <div class="mt-3 d-flex gap-2">
               <a href="track.php?order_no=<?= urlencode($o['order_number']) ?>&amp;phone=<?= urlencode($o['ship_phone']) ?>" class="btn btn-trunk-outline btn-sm">Track Details</a>
+              <?php if (in_array($o['order_status'], ['confirmed', 'packed', 'dispatched', 'delivered'], true)): ?>
+                <a href="invoice.php?order_id=<?= (int) $o['order_id'] ?>" target="_blank" rel="noopener" class="btn btn-outline-success btn-sm"><i class="bi bi-receipt me-1"></i>Invoice</a>
+              <?php endif; ?>
               <?php if ($o['payment_type'] === 'pay_first' && in_array($o['payment_status'], ['awaiting_proof', 'rejected'], true)): ?>
                 <a href="payment.php?order_no=<?= urlencode($o['order_number']) ?>&amp;token=<?= urlencode(payment_token($o)) ?>" class="btn btn-trunk btn-sm">Upload Proof</a>
               <?php endif; ?>

@@ -1,9 +1,11 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/../config/helpers.php';
+require_once __DIR__ . '/../includes/app_release_helper.php';
 require_seller();
 
 $pdo = db();
+$sellerAppRelease = get_latest_app_release($pdo, 'seller');
 $vid = (int) $_SESSION['vendor_id'];
 
 $vStmt = $pdo->prepare('SELECT * FROM vendors WHERE vendor_id = ? LIMIT 1');
@@ -183,6 +185,19 @@ require __DIR__ . '/../includes/header.php';
         </div>
       <?php endif; ?>
     </div>
+
+    <?php if (!empty($sellerAppRelease['apk_path'])): ?>
+      <div class="bg-white border rounded-4 p-4 shadow-sm mt-4 d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div>
+          <div class="small fw-bold text-uppercase" style="color:var(--trunk-emerald);letter-spacing:.08em;">Authenticated Seller Access Only</div>
+          <h3 class="h6 fw-bold mb-1"><i class="bi bi-android2 text-success me-1"></i>Download TRUNK Seller Android App (v<?= e((string) $sellerAppRelease['version_name']) ?>)</h3>
+          <div class="small text-muted">Manage products, inventory, buyer chats &amp; settlements directly from your phone.</div>
+        </div>
+        <a href="../<?= e(ltrim((string) $sellerAppRelease['apk_path'], '/')) ?>" download="trunk-seller-v<?= e((string) $sellerAppRelease['version_name']) ?>.apk" class="btn btn-trunk rounded-pill px-4">
+          <i class="bi bi-download me-1"></i>Download Seller APK
+        </a>
+      </div>
+    <?php endif; ?>
   </div>
 </section>
 

@@ -14,6 +14,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $threshold = max(0, (int) ($_POST['free_delivery_threshold'] ?? 5000));
         $defFee = max(0, (int) ($_POST['default_delivery_fee'] ?? 150));
         $restrict = isset($_POST['restrict_delivery_to_zones']) ? '1' : '0';
+        $enforceProd = isset($_POST['enforce_product_delivery_zones']) ? '1' : '0';
+        $delegateSellers = isset($_POST['delegate_orders_to_sellers']) ? '1' : '0';
 
         $upd = $pdo->prepare(
             'INSERT INTO site_settings (setting_key, setting_value) VALUES (?, ?)
@@ -22,9 +24,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $upd->execute(['free_delivery_threshold', (string) $threshold]);
         $upd->execute(['default_delivery_fee', (string) $defFee]);
         $upd->execute(['restrict_delivery_to_zones', $restrict]);
+        $upd->execute(['enforce_product_delivery_zones', $enforceProd]);
+        $upd->execute(['delegate_orders_to_sellers', $delegateSellers]);
 
-        log_audit('admin', (int) $_SESSION['admin_id'], 'delivery_global_updated', "threshold={$threshold}, default_fee={$defFee}, restrict={$restrict}", 'settings', null);
-        flash('success', 'Global delivery rules saved.');
+        log_audit('admin', (int) $_SESSION['admin_id'], 'delivery_global_updated', "threshold={$threshold}, default_fee={$defFee}, restrict={$restrict}, enforce_prod={$enforceProd}, delegate_sellers={$delegateSellers}", 'settings', null);
+        flash('success', 'Global delivery & operations rules saved.');
         redirect('delivery-zones.php');
     }
 
@@ -120,9 +124,19 @@ require __DIR__ . '/../includes/header.php';
     </div>
 
     <!-- Global Rules -->
+    <?php
+      $enforceProdZones = is_product_delivery_zones_enforced();
+      $delegateOrders = is_seller_order_delegation_enabled();
+    ?>
     <form method="post" action="delivery-zones.php" class="bg-white border rounded-4 p-4 shadow-sm mb-4">
       <?= csrf_field() ?>
       <input type="hidden" name="action" value="save_global">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <span class="badge <?= $restrictMode ? 'bg-warning text-dark' : 'bg-success-subtle text-success border border-success-subtle' ?> px-3 py-2">
+          <?= $restrictMode ? 'Zone-Restricted Delivery Active' : '🇳🇵 All-Nepal Delivery Active (Default — Admin Reviews Orders)' ?>
+        </span>
+        <span class="small text-muted">Keep future switches OFF until logistics &amp; seller delegation are ready.</span>
+      </div>
       <div class="row g-3 align-items-end">
         <div class="col-md-3">
           <label class="form-label small fw-semibold">Global Free Delivery Threshold (NPR)</label>
@@ -132,14 +146,22 @@ require __DIR__ . '/../includes/header.php';
           <label class="form-label small fw-semibold">Default Delivery Fee (NPR)</label>
           <input type="number" name="default_delivery_fee" value="<?= $globalFee ?>" min="0" class="form-control rounded-3">
         </div>
-        <div class="col-md-4">
-          <div class="form-check form-switch p-2 px-3 rounded-3 border bg-light">
+        <div class="col-md-4 d-grid gap-2">
+          <div class="form-check form-switch p-2 px-3 rounded-3 border bg-light m-0">
             <input class="form-check-input ms-0 me-2" type="checkbox" name="restrict_delivery_to_zones" value="1" id="restrictSwitch" <?= $restrictMode ? 'checked' : '' ?>>
-            <label class="form-check-label small fw-bold" for="restrictSwitch">Limit checkout to allowed locations below</label>
+            <label class="form-check-label small fw-bold" for="restrictSwitch">Restrict checkout to configured zones only</label>
+          </div>
+          <div class="form-check form-switch p-2 px-3 rounded-3 border bg-light m-0">
+            <input class="form-check-input ms-0 me-2" type="checkbox" name="enforce_product_delivery_zones" value="1" id="enforceProdSwitch" <?= $enforceProdZones ? 'checked' : '' ?>>
+            <label class="form-check-label small fw-semibold" for="enforceProdSwitch">Enforce Product-Specific Zones (Future)</label>
+          </div>
+          <div class="form-check form-switch p-2 px-3 rounded-3 border bg-light m-0">
+            <input class="form-check-input ms-0 me-2" type="checkbox" name="delegate_orders_to_sellers" value="1" id="delegateOrdersSwitch" <?= $delegateOrders ? 'checked' : '' ?>>
+            <label class="form-check-label small fw-semibold" for="delegateOrdersSwitch">Delegate Order Processing to Sellers (Future)</label>
           </div>
         </div>
         <div class="col-md-2">
-          <button type="submit" class="btn btn-trunk w-100">Save Global</button>
+          <button type="submit" class="btn btn-trunk w-100 py-2">Save Rules</button>
         </div>
       </div>
     </form>

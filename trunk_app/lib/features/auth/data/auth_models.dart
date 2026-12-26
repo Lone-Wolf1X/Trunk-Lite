@@ -14,12 +14,14 @@ class Customer {
   });
 
   factory Customer.fromJson(Map<String, dynamic> json) {
+    final rawId = json['id'] ?? json['customer_id'];
+    final parsedId = rawId is num ? rawId.toInt() : int.tryParse(rawId?.toString() ?? '') ?? 0;
     return Customer(
-      id: (json['id'] as num?)?.toInt() ?? (json['customer_id'] as num?)?.toInt() ?? 0,
-      fullName: (json['full_name'] ?? json['name'] ?? '') as String,
-      email: (json['email'] ?? '') as String,
-      phone: (json['phone'] ?? json['mobile'] ?? '') as String,
-      createdAt: json['created_at'] as String?,
+      id: parsedId,
+      fullName: (json['full_name'] ?? json['name'] ?? '').toString(),
+      email: (json['email'] ?? '').toString(),
+      phone: (json['phone'] ?? json['mobile'] ?? '').toString(),
+      createdAt: json['created_at']?.toString(),
     );
   }
 }
@@ -36,10 +38,11 @@ class AuthResponse {
   });
 
   factory AuthResponse.fromJson(Map<String, dynamic> json) {
+    final data = (json['data'] as Map<String, dynamic>?) ?? json;
     return AuthResponse(
-      token: (json['token'] ?? '') as String,
-      refreshToken: json['refresh_token'] as String?,
-      customer: Customer.fromJson((json['customer'] as Map<String, dynamic>?) ?? {}),
+      token: (data['token'] ?? '').toString(),
+      refreshToken: data['refresh_token']?.toString(),
+      customer: Customer.fromJson((data['customer'] as Map<String, dynamic>?) ?? {}),
     );
   }
 }

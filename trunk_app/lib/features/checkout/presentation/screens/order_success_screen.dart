@@ -87,7 +87,7 @@ class OrderSuccessScreen extends StatelessWidget {
                 if (isPayFirst && isAuth && orderId > 0) ...[
                   AppButton(
                     label: 'Pay & Upload Proof Now',
-                    onPressed: () => context.go(
+                    onPressed: () => context.push(
                       '/order/$orderId/pay?orderNo=${Uri.encodeComponent(orderNo)}&total=$total',
                     ),
                   ),

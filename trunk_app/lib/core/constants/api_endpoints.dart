@@ -31,6 +31,7 @@ class ApiEndpoints {
   // Customer Auth
   static const String authRegister = '/auth/register';
   static const String authLogin = '/auth/login';
+  static const String authGoogle = '/auth/google';
   static const String authOtpSend = '/auth/otp/send';
   static const String authOtpVerify = '/auth/otp/verify';
   static const String authSetPassword = '/auth/set-password';
@@ -57,6 +58,13 @@ class ApiEndpoints {
   static String categoryDetail(String slug) => '/categories/$slug';
   static const String campaigns = '/campaigns';
   static String campaignDetail(String slug) => '/campaigns/$slug';
+  static const String vouchers = '/vouchers';
+  static String voucherCollect(int id) => '/vouchers/$id/collect';
+  static const String loyalty = '/loyalty';
+  static const String loyaltyCheckin = '/loyalty/checkin';
+  static const String loyaltySpin = '/loyalty/spin';
+  static String sellerStore(int id) => '/sellers/$id';
+  static String sellerChat(int id) => '/sellers/$id/chat';
 
   // Cart
   static const String cart = '/cart';
@@ -70,6 +78,8 @@ class ApiEndpoints {
   static const String orders = '/orders';
   static const String orderCreate = '/orders';
   static String orderDetail(int id) => '/orders/$id';
+  static String orderInvoice(int id) => '/orders/$id/invoice';
+  static String orderReturn(int id) => '/orders/$id/return';
   static String orderProof(int id) => '/orders/$id/proof';
   static String orderCancel(int id) => '/orders/$id/cancel';
   static const String orderTrack = '/orders/track';

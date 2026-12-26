@@ -174,14 +174,19 @@ require __DIR__ . '/../includes/header.php';
         <div class="bg-white border rounded-4 p-4 shadow-sm">
           <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <h2 class="h6 fw-bold text-uppercase text-muted mb-0">Payment &amp; Verification</h2>
-            <?php if ($order['payment_status'] !== 'verified'): ?>
-              <form method="post" action="order-view.php?id=<?= $orderId ?>" class="m-0">
-                <?= csrf_field() ?>
-                <input type="hidden" name="action" value="confirm_payment_direct">
-                <input type="hidden" name="order_id" value="<?= $orderId ?>">
-                <button type="submit" class="btn btn-outline-success btn-sm rounded-pill">Confirm Payment &amp; Order Directly</button>
-              </form>
-            <?php endif; ?>
+            <div class="d-flex flex-wrap gap-2">
+              <a href="returns.php?order_id=<?= $orderId ?>" class="btn btn-outline-secondary btn-sm rounded-pill">
+                <i class="bi bi-arrow-return-left me-1"></i>Return / Refund
+              </a>
+              <?php if ($order['payment_status'] !== 'verified'): ?>
+                <form method="post" action="order-view.php?id=<?= $orderId ?>" class="m-0">
+                  <?= csrf_field() ?>
+                  <input type="hidden" name="action" value="confirm_payment_direct">
+                  <input type="hidden" name="order_id" value="<?= $orderId ?>">
+                  <button type="submit" class="btn btn-outline-success btn-sm rounded-pill">Confirm Payment &amp; Order Directly</button>
+                </form>
+              <?php endif; ?>
+            </div>
           </div>
           <div class="small mb-3">
             <strong>Type:</strong> <?= e(strtoupper($order['payment_type'])) ?> &middot;
@@ -203,11 +208,18 @@ require __DIR__ . '/../includes/header.php';
                 </div>
                 <div class="text-muted mt-1"><?= e($p['created_at']) ?></div>
                 <?php if (!empty($p['txn_ref'])): ?><div class="mt-1">Txn Ref: <code><?= e($p['txn_ref']) ?></code></div><?php endif; ?>
-                <?php if (!empty($p['proof_path'])): ?>
+                <?php if (!empty($p['proof_path'])):
+                  $proofRel = ltrim((string) $p['proof_path'], '/');
+                ?>
                   <div class="mt-2">
-                    <a href="../<?= e($p['proof_path']) ?>" target="_blank" rel="noopener" class="btn btn-outline-dark btn-sm py-0 px-2 rounded-pill">
-                      <i class="bi bi-image me-1"></i>View Proof &rarr;
+                    <a href="../<?= e($proofRel) ?>" target="_blank" rel="noopener" class="d-inline-block">
+                      <img src="../<?= e($proofRel) ?>" alt="Payment Screenshot" class="rounded-3 border shadow-sm" style="max-width:180px;max-height:130px;object-fit:cover;" onerror="this.style.display='none';">
                     </a>
+                    <div class="mt-1">
+                      <a href="../<?= e($proofRel) ?>" target="_blank" rel="noopener" class="btn btn-outline-dark btn-sm py-0 px-2 rounded-pill">
+                        <i class="bi bi-arrows-fullscreen me-1"></i>Open Full Screenshot
+                      </a>
+                    </div>
                   </div>
                 <?php endif; ?>
                 <?php if ($order['payment_status'] !== 'verified'): ?>

@@ -1,5 +1,26 @@
 import '../../../core/utils/helpers.dart';
 
+int _toInt(dynamic v, [int fallback = 0]) {
+  if (v == null) return fallback;
+  if (v is int) return v;
+  if (v is num) return v.toInt();
+  return int.tryParse(v.toString()) ?? double.tryParse(v.toString())?.toInt() ?? fallback;
+}
+
+int? _toNullableInt(dynamic v) {
+  if (v == null) return null;
+  if (v is int) return v;
+  if (v is num) return v.toInt();
+  return int.tryParse(v.toString()) ?? double.tryParse(v.toString())?.toInt();
+}
+
+double _toDouble(dynamic v, [double fallback = 0.0]) {
+  if (v == null) return fallback;
+  if (v is double) return v;
+  if (v is num) return v.toDouble();
+  return double.tryParse(v.toString()) ?? fallback;
+}
+
 class OrderItem {
   final int itemId;
   final int productId;
@@ -23,16 +44,14 @@ class OrderItem {
 
   factory OrderItem.fromJson(Map<String, dynamic> json) {
     return OrderItem(
-      itemId: (json['order_item_id'] as num?)?.toInt() ?? (json['item_id'] as num?)?.toInt() ?? 0,
-      productId: (json['product_id'] as num?)?.toInt() ?? 0,
-      productName: (json['product_name'] ?? '') as String,
-      image: AppHelpers.imageUrl(json['image'] as String?),
-      quantity: (json['quantity'] as num?)?.toInt() ?? 1,
-      unitPriceNpr: (json['unit_price_npr'] as num?)?.toDouble() ?? 0.0,
-      totalPriceNpr: (json['line_total_npr'] as num?)?.toDouble() ??
-          (json['total_price_npr'] as num?)?.toDouble() ??
-          0.0,
-      sellerName: json['seller_name'] as String?,
+      itemId: _toInt(json['order_item_id'] ?? json['item_id']),
+      productId: _toInt(json['product_id']),
+      productName: (json['product_name'] ?? '').toString(),
+      image: AppHelpers.imageUrl(json['image']?.toString()),
+      quantity: _toInt(json['quantity'], 1),
+      unitPriceNpr: _toDouble(json['unit_price_npr']),
+      totalPriceNpr: _toDouble(json['line_total_npr'] ?? json['total_price_npr']),
+      sellerName: json['seller_name']?.toString(),
     );
   }
 }
@@ -58,15 +77,15 @@ class OrderTrackingEvent {
 
   factory OrderTrackingEvent.fromJson(Map<String, dynamic> json) {
     return OrderTrackingEvent(
-      id: (json['id'] as num?)?.toInt() ?? 0,
-      eventType: (json['event_type'] ?? '') as String,
-      eventTitle: (json['event_title'] ?? '') as String,
-      eventDescription: json['event_description'] as String?,
-      location: json['location'] as String?,
+      id: _toInt(json['id']),
+      eventType: (json['event_type'] ?? '').toString(),
+      eventTitle: (json['event_title'] ?? '').toString(),
+      eventDescription: json['event_description']?.toString(),
+      location: json['location']?.toString(),
       eventTime: json['event_time'] != null
           ? DateTime.tryParse(json['event_time'].toString())
           : null,
-      source: json['source'] as String?,
+      source: json['source']?.toString(),
     );
   }
 }
@@ -125,6 +144,9 @@ class Order {
   final List<OrderTrackingEvent> trackingEvents;
   final List<OrderStatusStep> statusHistory;
   final List<OrderPaymentProof> payments;
+  final String? invoiceUrl;
+  final OrderReturnRequest? returnRequest;
+  final bool returnEligible;
 
   const Order({
     required this.orderId,
@@ -152,6 +174,9 @@ class Order {
     this.trackingEvents = const [],
     this.statusHistory = const [],
     this.payments = const [],
+    this.invoiceUrl,
+    this.returnRequest,
+    this.returnEligible = false,
   });
 
   factory Order.fromJson(Map<String, dynamic> json, [List<dynamic>? rawItems]) {
@@ -181,33 +206,74 @@ class Order {
         .toList();
 
     return Order(
-      orderId: (json['order_id'] as num?)?.toInt() ?? 0,
-      orderNo: (json['order_no'] ?? json['order_number'] ?? '') as String,
-      customerId: (json['customer_id'] as num?)?.toInt(),
-      customerName: (json['ship_name'] ?? json['customer_name']) as String?,
-      customerPhone: (json['ship_phone'] ?? json['customer_phone']) as String?,
-      shippingAddress: (json['ship_address'] ?? json['shipping_address']) as String?,
-      shippingCity: (json['ship_city'] ?? json['shipping_city']) as String?,
-      subtotalNpr: (json['subtotal_npr'] as num?)?.toDouble() ?? 0.0,
-      shippingNpr: (json['delivery_fee_npr'] as num?)?.toDouble() ??
-          (json['shipping_npr'] as num?)?.toDouble() ??
-          0.0,
-      totalNpr: (json['total_npr'] as num?)?.toDouble() ?? 0.0,
-      paymentMode: (json['payment_type'] ?? json['payment_mode'] ?? 'cod') as String,
-      paymentStatus: (json['payment_status'] ?? '') as String,
-      orderStatus: (json['order_status'] ?? 'pending') as String,
+      orderId: _toInt(json['order_id']),
+      orderNo: (json['order_no'] ?? json['order_number'] ?? '').toString(),
+      customerId: _toNullableInt(json['customer_id']),
+      customerName: (json['ship_name'] ?? json['customer_name'])?.toString(),
+      customerPhone: (json['ship_phone'] ?? json['customer_phone'])?.toString(),
+      shippingAddress: (json['ship_address'] ?? json['shipping_address'])?.toString(),
+      shippingCity: (json['ship_city'] ?? json['shipping_city'])?.toString(),
+      subtotalNpr: _toDouble(json['subtotal_npr']),
+      shippingNpr: _toDouble(json['delivery_fee_npr'] ?? json['shipping_npr']),
+      totalNpr: _toDouble(json['total_npr']),
+      paymentMode: (json['payment_type'] ?? json['payment_mode'] ?? 'cod').toString(),
+      paymentStatus: (json['payment_status'] ?? '').toString(),
+      orderStatus: (json['order_status'] ?? 'pending').toString(),
       createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'].toString()) : null,
-      itemCount: (json['item_count'] as num?)?.toInt() ?? parsedItems.length,
+      itemCount: _toInt(json['item_count'], parsedItems.length),
       thumbnails: thumbs,
       items: parsedItems,
-      courierName: json['courier_name'] as String?,
-      trackingCode: (json['tracking_code'] ?? json['tracking_id']) as String?,
-      trackingUrl: json['tracking_url'] as String?,
-      trackingType: json['tracking_type'] as String?,
-      deliveryEstimate: json['delivery_estimate'] as String?,
+      courierName: json['courier_name']?.toString(),
+      trackingCode: (json['tracking_code'] ?? json['tracking_id'])?.toString(),
+      trackingUrl: json['tracking_url']?.toString(),
+      trackingType: json['tracking_type']?.toString(),
+      deliveryEstimate: json['delivery_estimate']?.toString(),
       trackingEvents: parsedEvents,
       statusHistory: parsedHistory,
       payments: parsedPayments,
+      invoiceUrl: json['invoice_url']?.toString(),
+      returnRequest: json['return_request'] is Map<String, dynamic>
+          ? OrderReturnRequest.fromJson(json['return_request'] as Map<String, dynamic>)
+          : null,
+      returnEligible: json['return_eligible'] == true,
+    );
+  }
+}
+
+class OrderReturnRequest {
+  final int returnId;
+  final String returnType;
+  final String reason;
+  final String itemCondition;
+  final String status;
+  final double refundAmountNpr;
+  final String refundStatus;
+  final String? refundRef;
+  final DateTime? createdAt;
+
+  const OrderReturnRequest({
+    required this.returnId,
+    required this.returnType,
+    required this.reason,
+    required this.itemCondition,
+    required this.status,
+    required this.refundAmountNpr,
+    required this.refundStatus,
+    this.refundRef,
+    this.createdAt,
+  });
+
+  factory OrderReturnRequest.fromJson(Map<String, dynamic> json) {
+    return OrderReturnRequest(
+      returnId: _toInt(json['return_id']),
+      returnType: (json['return_type'] ?? 'customer_return').toString(),
+      reason: (json['reason'] ?? '').toString(),
+      itemCondition: (json['item_condition'] ?? 'pending_inspection').toString(),
+      status: (json['status'] ?? 'requested').toString(),
+      refundAmountNpr: _toDouble(json['refund_amount_npr']),
+      refundStatus: (json['refund_status'] ?? 'pending').toString(),
+      refundRef: json['refund_ref']?.toString(),
+      createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'].toString()) : null,
     );
   }
 }
@@ -240,7 +306,7 @@ class PaymentMethodItem {
   factory PaymentMethodItem.fromJson(Map<String, dynamic> json) {
     final rawQr = (json['qr_image_url'] ?? json['qr_image_path'])?.toString();
     return PaymentMethodItem(
-      methodId: (json['method_id'] as num?)?.toInt() ?? 0,
+      methodId: _toInt(json['method_id']),
       type: (json['type'] ?? 'wallet').toString(),
       code: (json['code'] ?? 'bank_qr').toString(),
       title: (json['title'] ?? '').toString(),
@@ -305,11 +371,11 @@ class OrderPaymentProof {
   factory OrderPaymentProof.fromJson(Map<String, dynamic> json) {
     final rawProof = (json['proof_url'] ?? json['proof_path'])?.toString();
     return OrderPaymentProof(
-      paymentId: (json['payment_id'] as num?)?.toInt() ?? 0,
-      methodId: (json['method_id'] as num?)?.toInt(),
+      paymentId: _toInt(json['payment_id']),
+      methodId: _toNullableInt(json['method_id']),
       method: (json['method'] ?? 'bank_qr').toString(),
       methodLabel: (json['method_label'] ?? json['method'] ?? 'Bank / Wallet').toString(),
-      amountNpr: (json['amount_npr'] as num?)?.toDouble() ?? 0.0,
+      amountNpr: _toDouble(json['amount_npr']),
       txnRef: json['txn_ref']?.toString(),
       proofUrl: AppHelpers.imageUrl(rawProof),
       status: (json['status'] ?? 'pending').toString(),
@@ -339,9 +405,9 @@ class OrderListResponse {
     final list = (data['orders'] as List<dynamic>?) ?? const [];
     return OrderListResponse(
       orders: list.whereType<Map<String, dynamic>>().map((e) => Order.fromJson(e)).toList(),
-      total: (pag['total'] as num?)?.toInt() ?? list.length,
-      pages: (pag['pages'] as num?)?.toInt() ?? 1,
-      page: (pag['page'] as num?)?.toInt() ?? 1,
+      total: _toInt(pag['total'], list.length),
+      pages: _toInt(pag['pages'], 1),
+      page: _toInt(pag['page'], 1),
     );
   }
 }

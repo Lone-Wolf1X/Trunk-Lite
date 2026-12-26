@@ -12,6 +12,7 @@ import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/error_state.dart';
 import '../../../../shared/widgets/loading_indicator.dart';
 import '../../data/order_models.dart';
+import '../../data/order_repository.dart';
 import '../providers/orders_provider.dart';
 import '../widgets/status_timeline.dart';
 
@@ -169,7 +170,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   ],
                 ),
               ),
-            if (order.trackingUrl != null && order.trackingUrl!.trim().isNotEmpty) ...[
+            if (order.orderStatus != 'delivered' &&
+                order.trackingUrl != null &&
+                order.trackingUrl!.trim().isNotEmpty) ...[
               const SizedBox(height: AppSizes.sm),
               SizedBox(
                 width: double.infinity,
@@ -180,85 +183,15 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 ),
               ),
             ],
-            if (order.trackingEvents.isNotEmpty) ...[
+            if (order.trackingEvents.isNotEmpty ||
+                ['confirmed', 'packed', 'dispatched', 'delivered'].contains(order.orderStatus)) ...[
               const Divider(height: AppSizes.lg),
               const Text(
-                'Tracking Updates',
+                'Delivery Lifecycle History',
                 style: TextStyle(fontWeight: FontWeight.w700, fontSize: AppSizes.fontSm),
               ),
               const SizedBox(height: AppSizes.sm),
-              ...List.generate(order.trackingEvents.length, (i) {
-                final ev = order.trackingEvents[i];
-                final isFirst = i == 0;
-                final isLast = i == order.trackingEvents.length - 1;
-                return IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: 24,
-                        child: Column(
-                          children: [
-                            Container(
-                              width: 10,
-                              height: 10,
-                              margin: const EdgeInsets.only(top: 4),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: isFirst ? AppColors.primary : AppColors.textMuted,
-                              ),
-                            ),
-                            if (!isLast)
-                              Expanded(
-                                child: Container(
-                                  width: 2,
-                                  color: AppColors.border,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: AppSizes.xs),
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: AppSizes.md),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                ev.eventTitle,
-                                style: TextStyle(
-                                  fontWeight: isFirst ? FontWeight.w700 : FontWeight.w600,
-                                  color: isFirst ? AppColors.textPrimary : AppColors.textSecondary,
-                                ),
-                              ),
-                              if (ev.eventDescription != null && ev.eventDescription!.isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 2),
-                                  child: Text(
-                                    ev.eventDescription!,
-                                    style: const TextStyle(fontSize: AppSizes.fontXs, color: AppColors.textSecondary),
-                                  ),
-                                ),
-                              if ((ev.location != null && ev.location!.isNotEmpty) || ev.eventTime != null)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 2),
-                                  child: Text(
-                                    [
-                                      if (ev.location != null && ev.location!.isNotEmpty) ev.location!,
-                                      if (ev.eventTime != null) Formatters.formatDateTime(ev.eventTime!),
-                                    ].join(' • '),
-                                    style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }),
+              ..._buildLifecycleMilestones(order),
             ],
           ],
         ),
@@ -281,7 +214,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             SizedBox(width: AppSizes.sm),
             Expanded(
               child: Text(
-                'Payment verified by Admin!',
+                'Payment Verified!',
                 style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.success),
               ),
             ),
@@ -315,7 +248,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   isRejected
                       ? 'Payment Rejected — Please re-upload a valid screenshot & unique Txn ID.'
                       : (isUnderVerify
-                          ? 'Payment Pending Verification — Admin will confirm after checking our bank/wallet statement.'
+                          ? 'Payment Pending Verification — Your order will be confirmed once payment is verified.'
                           : 'Action Required — Complete Prepayment & upload your screenshot + Transaction ID.'),
                   style: TextStyle(
                     fontSize: AppSizes.fontSm,
@@ -464,12 +397,58 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                       const Text('Items', style: TextStyle(fontSize: AppSizes.fontLg, fontWeight: FontWeight.w700)),
                       const SizedBox(height: AppSizes.sm),
                       ..._order!.items.map((it) => Card(
-                            child: ListTile(
-                              title: Text(it.productName, style: const TextStyle(fontWeight: FontWeight.w600)),
-                              subtitle: Text('Qty: ${it.quantity} × ${Formatters.formatPrice(it.unitPriceNpr)}'),
-                              trailing: Text(
-                                Formatters.formatPrice(it.totalPriceNpr),
-                                style: const TextStyle(fontWeight: FontWeight.w700),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              it.productName,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(fontWeight: FontWeight.w600, height: 1.25),
+                                            ),
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              'Qty: ${it.quantity} × ${Formatters.formatPrice(it.unitPriceNpr)}',
+                                              style: const TextStyle(fontSize: AppSizes.fontXs, color: AppColors.textSecondary),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        Formatters.formatPrice(it.totalPriceNpr),
+                                        style: const TextStyle(fontWeight: FontWeight.w700),
+                                      ),
+                                    ],
+                                  ),
+                                  if (_order!.orderStatus == 'delivered' && it.productId > 0) ...[
+                                    const SizedBox(height: 8),
+                                    Align(
+                                      alignment: Alignment.centerRight,
+                                      child: OutlinedButton.icon(
+                                        onPressed: () => context.push(
+                                          '/review/${it.productId}?name=${Uri.encodeComponent(it.productName)}&orderId=${_order!.orderId}',
+                                        ),
+                                        icon: const Icon(Icons.star_outline_rounded, size: 16),
+                                        label: const Text('Write Review', style: TextStyle(fontSize: 12)),
+                                        style: OutlinedButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                          minimumSize: Size.zero,
+                                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
                           )),
@@ -495,6 +474,18 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                       if (_order!.payments.isNotEmpty) ...[
                         const SizedBox(height: AppSizes.md),
                         _buildSubmittedProofsCard(_order!.payments),
+                      ],
+                      if (['confirmed', 'packed', 'dispatched', 'delivered'].contains(_order!.orderStatus)) ...[
+                        const SizedBox(height: AppSizes.md),
+                        OutlinedButton.icon(
+                          onPressed: () => context.push('/order/${_order!.orderId}/invoice'),
+                          icon: const Icon(Icons.receipt_long_outlined),
+                          label: const Text('View / Download Invoice'),
+                        ),
+                      ],
+                      if (_order!.orderStatus == 'delivered') ...[
+                        const SizedBox(height: AppSizes.md),
+                        _buildReturnSection(_order!),
                       ],
                       const SizedBox(height: AppSizes.md),
                       Card(
@@ -544,4 +535,287 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 ),
     );
   }
+
+  List<Widget> _buildLifecycleMilestones(Order order) {
+    final status = order.orderStatus;
+    final rank = switch (status) {
+      'confirmed' => 2,
+      'packed' => 3,
+      'dispatched' => 6,
+      'delivered' => 10,
+      _ => 1,
+    };
+
+    final steps = <_LifecycleItem>[];
+    if (order.paymentStatus == 'verified') {
+      steps.add(const _LifecycleItem('Payment Verified', 'Payment confirmed successfully.', true));
+    }
+    if (rank >= 2) {
+      steps.add(const _LifecycleItem('Order Confirmed', 'Your order has been accepted for fulfillment.', true));
+    }
+    if (rank >= 3) {
+      steps.add(const _LifecycleItem('Packaging', 'Items are being packed with care.', true));
+    }
+    if (rank >= 6) {
+      final courierText = (order.courierName != null && order.courierName!.trim().isNotEmpty)
+          ? '${order.courierName}${order.trackingCode != null && order.trackingCode!.isNotEmpty ? ' • ${order.trackingCode}' : ''}'
+          : 'Courier partner assigned for delivery.';
+      steps.add(_LifecycleItem('Courier Partner Assigned', courierText, true));
+      steps.add(const _LifecycleItem('Dispatched by Seller', 'Package handed over for delivery.', true));
+    }
+    if (rank >= 10) {
+      steps.add(const _LifecycleItem('Logistics Hub Processing', 'Processed at origin sorting facility.', true));
+      steps.add(const _LifecycleItem('In Transit', 'Shipment moving toward destination city.', true));
+      steps.add(const _LifecycleItem('Received at Destination Hub', 'Arrived at local delivery hub.', true));
+      steps.add(const _LifecycleItem('Out for Delivery', 'Rider out for delivery to your address.', true));
+      steps.add(const _LifecycleItem('Delivered', 'Package delivered successfully.', true));
+    }
+
+    for (final ev in order.trackingEvents) {
+      final exists = steps.any((s) => s.title.toLowerCase() == ev.eventTitle.toLowerCase());
+      if (!exists) {
+        final meta = [
+          if (ev.eventDescription != null && ev.eventDescription!.isNotEmpty) ev.eventDescription!,
+          if (ev.location != null && ev.location!.isNotEmpty) ev.location!,
+          if (ev.eventTime != null) Formatters.formatDateTime(ev.eventTime!),
+        ].join(' • ');
+        steps.add(_LifecycleItem(ev.eventTitle, meta, true));
+      }
+    }
+
+    return List.generate(steps.length, (i) {
+      final item = steps[i];
+      final isFirst = i == steps.length - 1;
+      final isLast = i == steps.length - 1;
+      return IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 24,
+              child: Column(
+                children: [
+                  Container(
+                    width: 10,
+                    height: 10,
+                    margin: const EdgeInsets.only(top: 4),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: isFirst ? AppColors.success : AppColors.primary,
+                    ),
+                  ),
+                  if (!isLast)
+                    Expanded(
+                      child: Container(
+                        width: 2,
+                        color: AppColors.border,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSizes.xs),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: AppSizes.sm),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.title,
+                      style: TextStyle(
+                        fontWeight: isFirst ? FontWeight.w700 : FontWeight.w600,
+                        fontSize: AppSizes.fontSm,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    if (item.subtitle.isNotEmpty)
+                      Text(
+                        item.subtitle,
+                        style: const TextStyle(fontSize: AppSizes.fontXs, color: AppColors.textMuted),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    });
+  }
+
+  Widget _buildReturnSection(Order order) {
+    final ret = order.returnRequest;
+    if (ret != null) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSizes.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.assignment_return_outlined, color: AppColors.primary),
+                  const SizedBox(width: AppSizes.xs),
+                  Expanded(
+                    child: Text(
+                      'Return / Refund #${ret.returnId}',
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: AppSizes.fontMd),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      ret.status.replaceAll('_', ' ').toUpperCase(),
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.primary),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSizes.xs),
+              Text('Reason: ${ret.reason}', style: const TextStyle(fontSize: AppSizes.fontSm, color: AppColors.textSecondary)),
+              const SizedBox(height: 4),
+              Text(
+                'Refund: ${Formatters.formatPrice(ret.refundAmountNpr)} (${ret.refundStatus.toUpperCase()})',
+                style: const TextStyle(fontSize: AppSizes.fontXs, fontWeight: FontWeight.w600, color: AppColors.textMuted),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (!order.returnEligible) {
+      return const SizedBox.shrink();
+    }
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSizes.md),
+        child: Row(
+          children: [
+            const Icon(Icons.assignment_return_outlined, color: AppColors.warning),
+            const SizedBox(width: AppSizes.sm),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Need a Return or Refund?', style: TextStyle(fontWeight: FontWeight.w700)),
+                  Text(
+                    'Eligible within 7 days of delivery.',
+                    style: TextStyle(fontSize: AppSizes.fontXs, color: AppColors.textMuted),
+                  ),
+                ],
+              ),
+            ),
+            OutlinedButton(
+              onPressed: () => _showReturnSheet(order),
+              child: const Text('Request'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showReturnSheet(Order order) async {
+    const reasons = [
+      'Damaged or defective item',
+      'Wrong item delivered',
+      'Missing items or accessories',
+      'Quality not as described',
+      'Changed mind / other',
+    ];
+    String selected = reasons.first;
+    final detailsCtrl = TextEditingController();
+    bool submitting = false;
+
+    final submitted = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            AppSizes.md,
+            AppSizes.md,
+            AppSizes.md,
+            MediaQuery.of(ctx).viewInsets.bottom + AppSizes.lg,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Request Return / Refund', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              const SizedBox(height: AppSizes.sm),
+              DropdownButtonFormField<String>(
+                value: selected,
+                decoration: const InputDecoration(labelText: 'Select Reason'),
+                items: reasons.map((r) => DropdownMenuItem(value: r, child: Text(r))).toList(),
+                onChanged: (v) {
+                  if (v != null) setSheetState(() => selected = v);
+                },
+              ),
+              const SizedBox(height: AppSizes.sm),
+              TextField(
+                controller: detailsCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Additional Details (optional)',
+                  hintText: 'Describe the issue so our team can review quickly...',
+                ),
+              ),
+              const SizedBox(height: AppSizes.md),
+              FilledButton(
+                onPressed: submitting
+                    ? null
+                    : () async {
+                        setSheetState(() => submitting = true);
+                        try {
+                          await OrderRepository().requestReturn(
+                            orderId: order.orderId,
+                            reason: selected,
+                            details: detailsCtrl.text,
+                          );
+                          if (ctx.mounted) Navigator.pop(ctx, true);
+                        } catch (e) {
+                          setSheetState(() => submitting = false);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(e.toString().replaceAll('Exception: ', '')),
+                                backgroundColor: AppColors.danger,
+                              ),
+                            );
+                          }
+                        }
+                      },
+                child: Text(submitting ? 'Submitting...' : 'Submit Return Request'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    detailsCtrl.dispose();
+    if (submitted == true) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Return / refund request submitted!'), backgroundColor: AppColors.success),
+        );
+      }
+      await _load();
+    }
+  }
+}
+
+class _LifecycleItem {
+  final String title;
+  final String subtitle;
+  final bool completed;
+
+  const _LifecycleItem(this.title, this.subtitle, this.completed);
 }

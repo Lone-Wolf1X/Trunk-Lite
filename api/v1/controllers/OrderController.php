@@ -5,6 +5,7 @@ require_once dirname(__DIR__, 3) . '/includes/product_helpers.php';
 require_once dirname(__DIR__, 3) . '/includes/campaign_helpers.php';
 require_once dirname(__DIR__, 3) . '/includes/order_flow_helper.php';
 require_once dirname(__DIR__, 3) . '/includes/payment_methods_helper.php';
+require_once dirname(__DIR__, 3) . '/includes/queue_and_breaker_helper.php';
 
 class OrderController
 {
@@ -45,6 +46,14 @@ class OrderController
     public function create(): void
     {
         $customerId = $this->optionalCustomerId();
+        $idemKey = trim((string) ($_SERVER['HTTP_IDEMPOTENCY_KEY'] ?? ''));
+        $idemScope = $customerId !== null ? ('c_' . $customerId) : ('ip_' . ($_SERVER['REMOTE_ADDR'] ?? '0'));
+        if ($idemKey !== '') {
+            $replayed = idempotency_replay($this->pdo, $idemKey, 'POST /orders', $idemScope);
+            if ($replayed !== null) {
+                json_response($replayed['body'], (int) $replayed['status']);
+            }
+        }
         $data = get_json_input();
 
         $shipping = is_array($data['shipping'] ?? null) ? $data['shipping'] : $data;
@@ -144,21 +153,84 @@ class OrderController
         }
 
         require_once __DIR__ . '/../../../includes/delivery_helpers.php';
+        require_once __DIR__ . '/../../../includes/voucher_loyalty_helper.php';
         $subtotal = round($subtotal, 2);
-        $quote = calculate_delivery_quote($this->pdo, $subtotal, $province, $city, $city);
+        $cartPids = array_map(static fn (array $ri): int => (int) $ri['product']['product_id'], $resolvedItems);
+        $quote = calculate_delivery_quote($this->pdo, $subtotal, $province, $city, $city, $cartPids);
         if (!$quote['deliverable']) {
             json_error((string) $quote['reason'], 422);
         }
         $deliveryFee = (float) $quote['fee'];
-        $total = round($subtotal + $deliveryFee, 2);
 
         $paymentType = $paymentMode === 'cod' ? 'cod' : 'pay_first';
         $codEnabledGlobal = function_exists('setting') ? (setting('cod_enabled', '0') === '1') : false;
-        if ($paymentType === 'cod' && (!$codEnabledGlobal || $anyPayFirstOnly)) {
-            json_error('Cash on Delivery is currently unavailable for your selection. Please choose Prepayment.', 422, [
-                'payment_mode' => 'Cash on Delivery is currently disabled.',
+        $allProductsAllowCod = true;
+        foreach ($resolvedItems as $ri) {
+            if (!in_array(($ri['product']['payment_mode'] ?? 'pay_first'), ['cod', 'both'], true)) {
+                $allProductsAllowCod = false;
+                break;
+            }
+        }
+        if ($paymentType === 'cod' && ($anyPayFirstOnly || (!$codEnabledGlobal && !$allProductsAllowCod))) {
+            json_error('Cash on Delivery is unavailable for one or more selected items. Please choose Prepayment.', 422, [
+                'payment_mode' => 'Cash on Delivery is unavailable for this selection.',
             ]);
         }
+
+        // Voucher validation (must be collected by customer)
+        $voucherId = null;
+        $voucherCode = null;
+        $voucherDiscount = 0.0;
+        $rawVoucherCode = trim((string)($data['voucher_code'] ?? ''));
+        if ($rawVoucherCode !== '') {
+            if ($customerId === null) {
+                json_error('Please login to use a collected voucher.', 401);
+            }
+            $vItems = array_map(static fn (array $ri): array => [
+                'product_id' => (int) $ri['product']['product_id'],
+                'line_total' => (float) $ri['line_total'],
+            ], $resolvedItems);
+            $vRes = voucher_validate_for_items($this->pdo, $customerId, $rawVoucherCode, $vItems, $paymentType);
+            if (empty($vRes['ok'])) {
+                json_error((string) ($vRes['message'] ?? 'Invalid voucher.'), 422);
+            }
+            $voucherId = (int) $vRes['voucher_id'];
+            $voucherCode = (string) $vRes['code'];
+            $voucherDiscount = (float) $vRes['discount_npr'];
+        }
+
+        // Targeted Loyalty Points redemption (1000 points = 1 NPR)
+        $pointsRedeemed = 0;
+        $pointsDiscount = 0.0;
+        $reqPoints = max(0, (int)($data['redeem_points'] ?? 0));
+        if ($reqPoints > 0) {
+            if ($customerId === null) {
+                json_error('Please login to redeem loyalty points.', 401);
+            }
+            $targetedSubtotal = 0.0;
+            foreach ($resolvedItems as $ri) {
+                if (!empty($ri['product']['allow_points_redemption'])) {
+                    $targetedSubtotal += (float) $ri['line_total'];
+                }
+            }
+            if ($targetedSubtotal <= 0) {
+                json_error('Points can only be redeemed on eligible targeted products.', 422);
+            }
+            $cBalStmt = $this->pdo->prepare('SELECT points_balance FROM customers WHERE customer_id = ? LIMIT 1');
+            $cBalStmt->execute([$customerId]);
+            $availPts = (int) ($cBalStmt->fetchColumn() ?: 0);
+            $maxPtsForSubtotal = (int) floor(max(0.0, $targetedSubtotal - $voucherDiscount) * LOYALTY_POINTS_PER_NPR);
+            $pointsRedeemed = min($reqPoints, $availPts, $maxPtsForSubtotal);
+            $pointsDiscount = round($pointsRedeemed / LOYALTY_POINTS_PER_NPR, 2);
+            if ($pointsRedeemed < 1000 || $pointsDiscount <= 0) {
+                $pointsRedeemed = 0;
+                $pointsDiscount = 0.0;
+            }
+        }
+
+        $totalDiscount = round($voucherDiscount + $pointsDiscount, 2);
+        $total = round(max(0.0, $subtotal - $totalDiscount) + $deliveryFee, 2);
+
         $paymentStatus = $paymentType === 'cod' ? 'cod_pending' : 'awaiting_proof';
         $shipAddress = trim($addressLine1 . ($province !== '' ? ', ' . $province : ''));
 
@@ -170,8 +242,10 @@ class OrderController
                     order_number, customer_id, order_source, ship_name, ship_phone,
                     ship_city, ship_address, landmark, gift_message,
                     subtotal_npr, discount_npr, delivery_fee_npr, total_npr,
+                    voucher_id, voucher_code, voucher_discount_npr,
+                    points_redeemed, points_discount_npr,
                     payment_type, payment_status, order_status
-                 ) VALUES (?, ?, 'app', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 'pending')"
+                 ) VALUES (?, ?, 'app', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')"
             );
             $insOrder->execute([
                 $orderNo,
@@ -183,12 +257,32 @@ class OrderController
                 $addressLine2 !== '' ? $addressLine2 : null,
                 $notes !== '' ? $notes : null,
                 $subtotal,
+                $totalDiscount,
                 $deliveryFee,
                 $total,
+                $voucherId,
+                $voucherCode,
+                $voucherDiscount,
+                $pointsRedeemed,
+                $pointsDiscount,
                 $paymentType,
                 $paymentStatus,
             ]);
             $orderId = (int)$this->pdo->lastInsertId();
+
+            if ($voucherId !== null && $customerId !== null) {
+                $this->pdo->prepare('UPDATE customer_vouchers SET used_order_id = ?, used_at = NOW() WHERE voucher_id = ? AND customer_id = ?')
+                    ->execute([$orderId, $voucherId, $customerId]);
+                $this->pdo->prepare('UPDATE vouchers SET used_count = used_count + 1 WHERE voucher_id = ?')
+                    ->execute([$voucherId]);
+            }
+            if ($pointsRedeemed > 0 && $customerId !== null) {
+                $this->pdo->prepare('UPDATE customers SET points_balance = GREATEST(0, points_balance - ?) WHERE customer_id = ?')
+                    ->execute([$pointsRedeemed, $customerId]);
+                $balNow = (int) $this->pdo->query("SELECT points_balance FROM customers WHERE customer_id = " . (int)$customerId)->fetchColumn();
+                $this->pdo->prepare('INSERT INTO loyalty_point_logs (customer_id, points_change, balance_after, reason, order_id) VALUES (?, ?, ?, ?, ?)')
+                    ->execute([$customerId, -$pointsRedeemed, $balNow, "Redeemed on Order {$orderNo}", $orderId]);
+            }
 
             $insItem = $this->pdo->prepare(
                 "INSERT INTO order_items (
@@ -292,7 +386,7 @@ class OrderController
             }
         }
 
-        json_response([
+        $responseBody = [
             'ok'    => true,
             'order' => [
                 'order_id'       => $orderId,
@@ -305,7 +399,11 @@ class OrderController
                 'order_status'   => 'pending',
                 'created_at'     => date('Y-m-d H:i:s'),
             ],
-        ], 201);
+        ];
+        if ($idemKey !== '') {
+            idempotency_store($this->pdo, $idemKey, 'POST /orders', $idemScope, 201, $responseBody);
+        }
+        json_response($responseBody, 201);
     }
 
     public function index(): void
@@ -336,23 +434,38 @@ class OrderController
         $stmt->execute();
         $orders = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        $thumbStmt = $this->pdo->prepare(
-            "SELECT COALESCE(pi.thumb_url, pi.image_path) AS img
-             FROM order_items oi
-             LEFT JOIN product_images pi ON pi.product_id = oi.product_id
-             WHERE oi.order_id = ?
-             GROUP BY oi.order_item_id
-             LIMIT 3"
-        );
+        // Batched thumbnail fetch (fixes N+1 query per order)
+        $thumbsByOrder = [];
+        $orderIds = array_map(static fn (array $o): int => (int) $o['order_id'], $orders);
+        if ($orderIds) {
+            $in = implode(',', array_fill(0, count($orderIds), '?'));
+            $tStmt = $this->pdo->prepare(
+                "SELECT oi.order_id, COALESCE(pi.thumb_url, pi.image_path) AS img
+                 FROM order_items oi
+                 LEFT JOIN product_images pi ON pi.product_id = oi.product_id AND pi.is_primary = 1
+                 WHERE oi.order_id IN ({$in})
+                 GROUP BY oi.order_item_id"
+            );
+            $tStmt->execute($orderIds);
+            foreach ($tStmt->fetchAll(PDO::FETCH_ASSOC) as $tr) {
+                $oidKey = (int) $tr['order_id'];
+                if (!isset($thumbsByOrder[$oidKey])) {
+                    $thumbsByOrder[$oidKey] = [];
+                }
+                if (count($thumbsByOrder[$oidKey]) < 3 && !empty($tr['img'])) {
+                    $url = image_full_url((string) $tr['img']);
+                    if ($url !== null) {
+                        $thumbsByOrder[$oidKey][] = $url;
+                    }
+                }
+            }
+        }
         foreach ($orders as &$o) {
-            $thumbStmt->execute([(int)$o['order_id']]);
-            $o['thumbnails'] = array_values(array_filter(array_map(
-                fn($r) => image_full_url($r['img']),
-                $thumbStmt->fetchAll(PDO::FETCH_ASSOC)
-            )));
-            $o['order_id'] = (int)$o['order_id'];
-            $o['total_npr'] = (float)$o['total_npr'];
-            $o['item_count'] = (int)$o['item_count'];
+            $oidKey = (int) $o['order_id'];
+            $o['thumbnails'] = $thumbsByOrder[$oidKey] ?? [];
+            $o['order_id'] = $oidKey;
+            $o['total_npr'] = (float) $o['total_npr'];
+            $o['item_count'] = (int) $o['item_count'];
         }
         unset($o);
 
@@ -379,6 +492,13 @@ class OrderController
             json_error('Order not found.', 404);
         }
 
+        $order['order_id'] = (int) $order['order_id'];
+        $order['customer_id'] = $order['customer_id'] !== null ? (int) $order['customer_id'] : null;
+        $order['subtotal_npr'] = (float) ($order['subtotal_npr'] ?? 0);
+        $order['discount_npr'] = (float) ($order['discount_npr'] ?? 0);
+        $order['delivery_fee_npr'] = (float) ($order['delivery_fee_npr'] ?? 0);
+        $order['total_npr'] = (float) ($order['total_npr'] ?? 0);
+
         $itemsStmt = $this->pdo->prepare(
             "SELECT oi.order_item_id, oi.product_id, oi.product_name, oi.quantity,
                     oi.unit_price_npr, oi.line_total_npr, v.business_name AS seller_name,
@@ -392,12 +512,23 @@ class OrderController
         $itemsStmt->execute([$orderId]);
         $items = $itemsStmt->fetchAll(PDO::FETCH_ASSOC);
         foreach ($items as &$it) {
+            $it['order_item_id'] = (int) $it['order_item_id'];
+            $it['product_id'] = (int) $it['product_id'];
+            $it['quantity'] = (int) $it['quantity'];
+            $it['unit_price_npr'] = (float) $it['unit_price_npr'];
+            $it['line_total_npr'] = (float) $it['line_total_npr'];
             $it['image'] = image_full_url($it['image']);
             $it['seller_name'] = $it['seller_name'] ?: 'TRUNK Official';
         }
         unset($it);
 
         $trackingEvents = get_tracking_events($this->pdo, $orderId);
+        foreach ($trackingEvents as &$te) {
+            if (isset($te['id'])) {
+                $te['id'] = (int) $te['id'];
+            }
+        }
+        unset($te);
         $histStmt = $this->pdo->prepare(
             'SELECT id, old_status, new_status, changed_by, changed_by_role, reason, created_at
              FROM order_status_history WHERE order_id = ? ORDER BY created_at ASC, id ASC'
@@ -440,12 +571,52 @@ class OrderController
         }
         unset($payRow);
 
+        $invTok = urlencode(payment_token($order));
+        $order['invoice_url'] = image_full_url("invoice.php?order_id={$orderId}&token={$invTok}");
+
+        $returnRequest = null;
+        try {
+            $retStmt = $this->pdo->prepare(
+                'SELECT return_id, return_type, reason, item_condition, status, refund_amount_npr, refund_status, refund_ref, created_at, updated_at
+                 FROM order_returns
+                 WHERE order_id = ?
+                 ORDER BY return_id DESC
+                 LIMIT 1'
+            );
+            $retStmt->execute([$orderId]);
+            $retRow = $retStmt->fetch(PDO::FETCH_ASSOC);
+            if ($retRow) {
+                $returnRequest = [
+                    'return_id'         => (int) $retRow['return_id'],
+                    'return_type'       => (string) $retRow['return_type'],
+                    'reason'            => (string) $retRow['reason'],
+                    'item_condition'    => (string) $retRow['item_condition'],
+                    'status'            => (string) $retRow['status'],
+                    'refund_amount_npr' => (float) $retRow['refund_amount_npr'],
+                    'refund_status'     => (string) $retRow['refund_status'],
+                    'refund_ref'        => !empty($retRow['refund_ref']) ? (string) $retRow['refund_ref'] : null,
+                    'created_at'        => (string) $retRow['created_at'],
+                    'updated_at'        => (string) $retRow['updated_at'],
+                ];
+            }
+        } catch (Throwable $e) {
+            $returnRequest = null;
+        }
+
+        $returnEligible = false;
+        if (($order['order_status'] ?? '') === 'delivered' && $returnRequest === null) {
+            $refTs = !empty($order['updated_at']) ? strtotime((string) $order['updated_at']) : time();
+            $returnEligible = ($refTs === false) || ((time() - $refTs) <= (7 * 86400));
+        }
+
         json_success('Order fetched.', [
             'order'           => $order,
             'items'           => $items,
             'payments'        => $payments,
             'tracking_events' => $trackingEvents,
             'status_history'  => $statusHistory,
+            'return_request'  => $returnRequest,
+            'return_eligible' => $returnEligible,
         ]);
     }
 
@@ -641,6 +812,146 @@ class OrderController
             'status_history'    => $histStmt->fetchAll(PDO::FETCH_ASSOC),
             'timeline'          => $logsStmt->fetchAll(PDO::FETCH_ASSOC),
             'items'             => $itemsStmt->fetchAll(PDO::FETCH_ASSOC),
+        ]);
+    }
+
+    public function invoice(int $orderId): void
+    {
+        require_api_auth('customer');
+        $customerId = (int) get_current_user_id();
+
+        $stmt = $this->pdo->prepare('SELECT order_id, order_status FROM orders WHERE order_id = ? AND customer_id = ? LIMIT 1');
+        $stmt->execute([$orderId, $customerId]);
+        $owned = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$owned) {
+            json_error('Order not found.', 404);
+        }
+
+        require_once __DIR__ . '/../../../includes/invoice_helper.php';
+        $bundle = build_order_invoices($this->pdo, $orderId);
+        if (!$bundle || empty($bundle['order'])) {
+            json_error('Invoice not available for this order.', 404);
+        }
+
+        $ord = $bundle['order'];
+        $invoices = [];
+        foreach ($bundle['invoices'] as $inv) {
+            $items = [];
+            foreach (($inv['items'] ?? []) as $it) {
+                $items[] = [
+                    'product_name'  => (string) ($it['product_name'] ?? ''),
+                    'variant_label' => !empty($it['variant_label']) ? (string) $it['variant_label'] : null,
+                    'quantity'      => (int) ($it['quantity'] ?? 1),
+                    'unit_price'    => round((float) ($it['unit_price_npr'] ?? 0), 2),
+                    'line_total'    => round((float) ($it['line_total_npr'] ?? 0), 2),
+                ];
+            }
+            $invoices[] = [
+                'invoice_no'    => (string) $inv['invoice_no'],
+                'seller_name'   => (string) $inv['seller_name'],
+                'pan_no'        => !empty($inv['pan_no']) ? (string) $inv['pan_no'] : null,
+                'vat_no'        => !empty($inv['vat_no']) ? (string) $inv['vat_no'] : null,
+                'is_vat'        => !empty($inv['is_vat']),
+                'taxable_total' => round((float) $inv['taxable_total'], 2),
+                'vat_total'     => round((float) $inv['vat_total'], 2),
+                'grand_total'   => round((float) $inv['grand_total'], 2),
+                'items'         => $items,
+            ];
+        }
+
+        json_success('Invoice loaded.', [
+            'platform' => [
+                'name'          => 'TRUNK Platform',
+                'tagline'       => 'Made in Nepal • Curated Marketplace',
+                'support_email' => 'support@trunk.com.np',
+                'website'       => 'https://nextgeninnovations.com.np/trunk/',
+            ],
+            'order' => [
+                'order_id'            => (int) $ord['order_id'],
+                'order_number'        => (string) $ord['order_number'],
+                'order_status'        => (string) $ord['order_status'],
+                'payment_type'        => (string) ($ord['payment_type'] ?? 'pay_first'),
+                'payment_status'      => (string) ($ord['payment_status'] ?? 'pending'),
+                'created_at'          => (string) ($ord['created_at'] ?? ''),
+                'ship_name'           => (string) ($ord['ship_name'] ?? ''),
+                'ship_phone'          => (string) ($ord['ship_phone'] ?? ''),
+                'ship_address'        => (string) ($ord['ship_address'] ?? ''),
+                'ship_city'           => (string) ($ord['ship_city'] ?? ''),
+                'ship_district'       => (string) ($ord['ship_district'] ?? ''),
+                'subtotal_npr'        => round((float) ($ord['subtotal_npr'] ?? 0), 2),
+                'delivery_charge_npr' => round((float) ($ord['delivery_charge_npr'] ?? 0), 2),
+                'discount_npr'        => round((float) ($ord['discount_npr'] ?? 0), 2),
+                'total_npr'           => round((float) ($ord['total_npr'] ?? 0), 2),
+            ],
+            'invoices' => $invoices,
+        ]);
+    }
+
+    public function requestReturn(int $orderId): void
+    {
+        require_api_auth('customer');
+        $customerId = (int) get_current_user_id();
+
+        $stmt = $this->pdo->prepare('SELECT * FROM orders WHERE order_id = ? AND customer_id = ? LIMIT 1');
+        $stmt->execute([$orderId, $customerId]);
+        $order = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$order) {
+            json_error('Order not found.', 404);
+        }
+
+        if (($order['order_status'] ?? '') !== 'delivered') {
+            json_error('Return or refund can only be requested for delivered orders.', 422);
+        }
+
+        $chk = $this->pdo->prepare('SELECT return_id, status FROM order_returns WHERE order_id = ? LIMIT 1');
+        $chk->execute([$orderId]);
+        if ($chk->fetch(PDO::FETCH_ASSOC)) {
+            json_error('A return or refund request already exists for this order.', 422);
+        }
+
+        $body = json_decode(file_get_contents('php://input') ?: '[]', true);
+        if (!is_array($body)) {
+            $body = $_POST;
+        }
+
+        $reason = trim((string) ($body['reason'] ?? ''));
+        $details = trim((string) ($body['details'] ?? ''));
+        if ($reason === '') {
+            json_error('Please select or enter a return reason.', 422);
+        }
+        $fullReason = $details !== '' ? ($reason . ' — ' . $details) : $reason;
+
+        require_once __DIR__ . '/../../../includes/returns_helper.php';
+        $res = create_return_case($this->pdo, $orderId, [
+            'return_type'       => 'customer_return',
+            'reason'            => $fullReason,
+            'refund_amount_npr' => (float) ($order['total_npr'] ?? 0),
+        ], $customerId, 'customer');
+
+        if (empty($res['ok'])) {
+            json_error((string) ($res['message'] ?? 'Failed to submit return request.'), 422);
+        }
+
+        $retStmt = $this->pdo->prepare(
+            'SELECT return_id, return_type, reason, item_condition, status, refund_amount_npr, refund_status, refund_ref, created_at, updated_at
+             FROM order_returns WHERE return_id = ? LIMIT 1'
+        );
+        $retStmt->execute([(int) $res['return_id']]);
+        $retRow = $retStmt->fetch(PDO::FETCH_ASSOC);
+
+        json_success('Return request submitted successfully.', [
+            'return_request' => $retRow ? [
+                'return_id'         => (int) $retRow['return_id'],
+                'return_type'       => (string) $retRow['return_type'],
+                'reason'            => (string) $retRow['reason'],
+                'item_condition'    => (string) $retRow['item_condition'],
+                'status'            => (string) $retRow['status'],
+                'refund_amount_npr' => (float) $retRow['refund_amount_npr'],
+                'refund_status'     => (string) $retRow['refund_status'],
+                'refund_ref'        => !empty($retRow['refund_ref']) ? (string) $retRow['refund_ref'] : null,
+                'created_at'        => (string) $retRow['created_at'],
+                'updated_at'        => (string) $retRow['updated_at'],
+            ] : null,
         ]);
     }
 }

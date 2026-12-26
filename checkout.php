@@ -143,7 +143,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $paymentType = ($requestedPay === 'cod' && $codAllowed) ? 'cod' : 'pay_first';
-    $deliveryQuote = calculate_delivery_quote(db(), $subtotal, $province, $district, $municipality);
+    $cartPids = array_map(static fn (array $l): int => (int) $l['product']['product_id'], $lines);
+    $deliveryQuote = calculate_delivery_quote(db(), $subtotal, $province, $district, $municipality, $cartPids);
     if (!$deliveryQuote['deliverable']) {
         $errors[] = (string) $deliveryQuote['reason'];
     }

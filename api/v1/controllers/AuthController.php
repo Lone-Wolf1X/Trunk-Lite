@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__, 3) . '/includes/otp_helper.php';
 require_once dirname(__DIR__, 3) . '/includes/mail_helper.php';
 require_once dirname(__DIR__, 3) . '/includes/email_templates.php';
+require_once dirname(__DIR__, 3) . '/includes/security_helper.php';
 
 class AuthController
 {
@@ -48,7 +49,7 @@ class AuthController
             json_error($msg, 409);
         }
 
-        $hash = password_hash($password, PASSWORD_DEFAULT);
+        $hash = hash_password_strong($password);
         try {
             $stmt = $this->pdo->prepare(
                 'INSERT INTO customers (full_name, email, phone, password_hash, email_verified_at, is_active)
@@ -107,11 +108,10 @@ class AuthController
         $stmt->execute([$lookupEmail, $identifier]);
         $customer = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        if (!$customer || !(int)$customer['is_active'] || empty($customer['password_hash']) || !password_verify($password, (string)$customer['password_hash'])) {
+        $customerId = (int)($customer['customer_id'] ?? 0);
+        if (!$customer || !(int)$customer['is_active'] || empty($customer['password_hash']) || !verify_and_upgrade_password($this->pdo, $password, (string)$customer['password_hash'], 'customers', 'customer_id', $customerId)) {
             json_error('Invalid credentials.', 401);
         }
-
-        $customerId = (int)$customer['customer_id'];
         $cfg = jwt_config();
         $token = encode_token(['sub' => $customerId, 'role' => 'customer'], (int)$cfg['expiry_customer']);
         $refresh = issue_refresh_token($this->pdo, $customerId, 'customer');
@@ -125,6 +125,82 @@ class AuthController
                 'name'   => $customer['full_name'],
                 'email'  => $customer['email'],
                 'mobile' => $customer['phone'],
+            ],
+        ]);
+    }
+
+    public function googleLogin(): void
+    {
+        $data = get_json_input();
+        $idToken = trim((string) ($data['id_token'] ?? $data['google_id_token'] ?? ''));
+        if ($idToken === '') {
+            json_error('Google id_token is required.', 422, ['id_token' => 'id_token is required.']);
+        }
+
+        $ctx = stream_context_create([
+            'http' => [
+                'method'        => 'GET',
+                'timeout'       => 6,
+                'ignore_errors' => true,
+            ],
+        ]);
+        $raw = @file_get_contents('https://oauth2.googleapis.com/tokeninfo?id_token=' . urlencode($idToken), false, $ctx);
+        $info = is_string($raw) ? json_decode($raw, true) : null;
+        if (!is_array($info) || empty($info['email'])) {
+            json_error('Invalid or expired Google token.', 401);
+        }
+
+        $emailVerified = ($info['email_verified'] ?? false) === true || ($info['email_verified'] ?? '') === 'true';
+        $aud = (string) ($info['aud'] ?? '');
+        if (!$emailVerified || ($aud !== '' && strpos($aud, '610499213867-') !== 0)) {
+            json_error('Google account verification failed.', 401);
+        }
+
+        $email = strtolower(trim((string) $info['email']));
+        $name = trim((string) ($info['name'] ?? explode('@', $email)[0]));
+        if ($name === '') {
+            $name = 'TRUNK Customer';
+        }
+
+        $stmt = $this->pdo->prepare(
+            'SELECT customer_id, full_name, email, phone, is_active
+             FROM customers WHERE email = ? AND deleted_at IS NULL LIMIT 1'
+        );
+        $stmt->execute([$email]);
+        $customer = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if ($customer) {
+            if (!(int) $customer['is_active']) {
+                json_error('Account is disabled. Please contact support.', 403);
+            }
+            $customerId = (int) $customer['customer_id'];
+            $this->pdo->prepare('UPDATE customers SET email_verified_at = COALESCE(email_verified_at, NOW()) WHERE customer_id = ?')
+                ->execute([$customerId]);
+            $name = (string) $customer['full_name'];
+            $mobile = $customer['phone'];
+        } else {
+            $ins = $this->pdo->prepare(
+                'INSERT INTO customers (full_name, email, phone, password_hash, email_verified_at, is_active)
+                 VALUES (?, ?, NULL, NULL, NOW(), 1)'
+            );
+            $ins->execute([$name, $email]);
+            $customerId = (int) $this->pdo->lastInsertId();
+            $mobile = null;
+        }
+
+        $cfg = jwt_config();
+        $token = encode_token(['sub' => $customerId, 'role' => 'customer'], (int) $cfg['expiry_customer']);
+        $refresh = issue_refresh_token($this->pdo, $customerId, 'customer');
+
+        json_response([
+            'ok'            => true,
+            'token'         => $token,
+            'refresh_token' => $refresh,
+            'customer'      => [
+                'id'     => $customerId,
+                'name'   => $name,
+                'email'  => $email,
+                'mobile' => $mobile,
             ],
         ]);
     }
@@ -268,7 +344,7 @@ class AuthController
             }
         }
 
-        $hash = password_hash($password, PASSWORD_DEFAULT);
+        $hash = hash_password_strong($password);
         $stmt = $this->pdo->prepare('SELECT customer_id, full_name, email, phone FROM customers WHERE email = ? LIMIT 1');
         $stmt->execute([$email]);
         $existing = $stmt->fetch(PDO::FETCH_ASSOC);

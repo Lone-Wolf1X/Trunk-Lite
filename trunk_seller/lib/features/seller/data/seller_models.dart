@@ -1,5 +1,19 @@
 import '../../../core/utils/helpers.dart';
 
+int _toInt(dynamic v, [int fallback = 0]) {
+  if (v == null) return fallback;
+  if (v is int) return v;
+  if (v is num) return v.toInt();
+  return int.tryParse(v.toString()) ?? double.tryParse(v.toString())?.toInt() ?? fallback;
+}
+
+double _toDouble(dynamic v, [double fallback = 0.0]) {
+  if (v == null) return fallback;
+  if (v is double) return v;
+  if (v is num) return v.toDouble();
+  return double.tryParse(v.toString()) ?? fallback;
+}
+
 class SellerUser {
   final int vendorId;
   final String shopName;
@@ -21,13 +35,13 @@ class SellerUser {
 
   factory SellerUser.fromJson(Map<String, dynamic> json) {
     return SellerUser(
-      vendorId: (json['id'] as num?)?.toInt() ?? (json['vendor_id'] as num?)?.toInt() ?? 0,
-      shopName: (json['shop_name'] ?? json['business_name'] ?? '') as String,
-      ownerName: json['owner_name'] as String?,
-      email: (json['email'] ?? '') as String,
-      phone: json['phone'] as String?,
-      status: (json['status'] ?? 'approved') as String,
-      kycStatus: (json['kyc_status'] ?? 'pending') as String,
+      vendorId: _toInt(json['id'] ?? json['vendor_id']),
+      shopName: (json['shop_name'] ?? json['business_name'] ?? '').toString(),
+      ownerName: json['owner_name']?.toString(),
+      email: (json['email'] ?? '').toString(),
+      phone: json['phone']?.toString(),
+      status: (json['status'] ?? 'approved').toString(),
+      kycStatus: (json['kyc_status'] ?? 'pending').toString(),
     );
   }
 }
@@ -73,13 +87,13 @@ class KpiData {
 
   factory KpiData.fromJson(Map<String, dynamic> json) {
     return KpiData(
-      pendingBalanceNpr: (json['pending_balance_npr'] as num?)?.toDouble() ?? 0,
-      totalEarningsNpr: (json['total_earnings_npr'] as num?)?.toDouble() ?? 0,
-      totalSettledNpr: (json['total_settled_npr'] as num?)?.toDouble() ?? 0,
-      totalOrders: (json['total_orders'] as num?)?.toInt() ?? 0,
-      activeProducts: (json['active_products'] as num?)?.toInt() ?? 0,
-      pendingProducts: (json['pending_products'] as num?)?.toInt() ?? 0,
-      avgRating: (json['avg_rating'] as num?)?.toDouble() ?? 0,
+      pendingBalanceNpr: _toDouble(json['pending_balance_npr']),
+      totalEarningsNpr: _toDouble(json['total_earnings_npr']),
+      totalSettledNpr: _toDouble(json['total_settled_npr']),
+      totalOrders: _toInt(json['total_orders']),
+      activeProducts: _toInt(json['active_products']),
+      pendingProducts: _toInt(json['pending_products']),
+      avgRating: _toDouble(json['avg_rating']),
     );
   }
 }
@@ -93,7 +107,7 @@ class SalesChartPoint {
   factory SalesChartPoint.fromJson(Map<String, dynamic> json) {
     return SalesChartPoint(
       date: DateTime.tryParse((json['date'] ?? '').toString()) ?? DateTime.now(),
-      total: (json['total'] as num?)?.toDouble() ?? 0,
+      total: _toDouble(json['total']),
     );
   }
 }
@@ -106,8 +120,8 @@ class ProductStatusCount {
 
   factory ProductStatusCount.fromJson(Map<String, dynamic> json) {
     return ProductStatusCount(
-      status: (json['status'] ?? 'pending') as String,
-      count: (json['count'] as num?)?.toInt() ?? 0,
+      status: (json['status'] ?? 'pending').toString(),
+      count: _toInt(json['count']),
     );
   }
 }
@@ -776,13 +790,13 @@ class SellerOrderItem {
 
   factory SellerOrderItem.fromJson(Map<String, dynamic> json) {
     return SellerOrderItem(
-      itemId: (json['order_item_id'] as num?)?.toInt() ?? 0,
-      productId: (json['product_id'] as num?)?.toInt() ?? 0,
-      productName: (json['product_name'] ?? '') as String,
-      quantity: (json['quantity'] as num?)?.toInt() ?? 1,
-      unitPriceNpr: (json['unit_price_npr'] as num?)?.toDouble() ?? 0,
-      totalPriceNpr: (json['line_total_npr'] as num?)?.toDouble() ?? 0,
-      sellerEarningNpr: (json['seller_earning_npr'] as num?)?.toDouble() ?? 0,
+      itemId: _toInt(json['order_item_id']),
+      productId: _toInt(json['product_id']),
+      productName: (json['product_name'] ?? '').toString(),
+      quantity: _toInt(json['quantity'], 1),
+      unitPriceNpr: _toDouble(json['unit_price_npr']),
+      totalPriceNpr: _toDouble(json['line_total_npr']),
+      sellerEarningNpr: _toDouble(json['seller_earning_npr']),
     );
   }
 }
@@ -834,6 +848,10 @@ class SellerOrder {
   final String? trackingType;
   final String? deliveryEstimate;
   final DateTime? createdAt;
+  final bool delegationEnabled;
+  final bool canProcess;
+  final String? invoiceUrl;
+  final String? labelUrl;
   final List<SellerOrderItem> items;
   final List<OrderTrackingEvent> trackingEvents;
 
@@ -850,6 +868,10 @@ class SellerOrder {
     this.trackingType,
     this.deliveryEstimate,
     this.createdAt,
+    this.delegationEnabled = false,
+    this.canProcess = false,
+    this.invoiceUrl,
+    this.labelUrl,
     this.items = const [],
     this.trackingEvents = const [],
   });
@@ -858,11 +880,11 @@ class SellerOrder {
     final rawItems = (json['items'] as List<dynamic>?) ?? const [];
     final rawEvents = (json['tracking_events'] as List<dynamic>?) ?? const [];
     return SellerOrder(
-      orderId: (json['order_id'] as num?)?.toInt() ?? 0,
-      orderNo: (json['order_no'] ?? json['order_number'] ?? '') as String,
+      orderId: _toInt(json['order_id']),
+      orderNo: (json['order_no'] ?? json['order_number'] ?? '').toString(),
       customerName: json['customer_name'] as String?,
-      totalNpr: (json['total_npr'] as num?)?.toDouble() ?? 0,
-      orderStatus: (json['order_status'] ?? 'pending') as String,
+      totalNpr: _toDouble(json['total_npr']),
+      orderStatus: (json['order_status'] ?? 'pending').toString(),
       paymentStatus: json['payment_status'] as String?,
       courierName: json['courier_name'] as String?,
       trackingCode: (json['tracking_code'] ?? json['tracking_id']) as String?,
@@ -870,6 +892,10 @@ class SellerOrder {
       trackingType: json['tracking_type'] as String?,
       deliveryEstimate: json['delivery_estimate'] as String?,
       createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'].toString()) : null,
+      delegationEnabled: json['delegation_enabled'] == true || json['delegation_enabled'] == 1,
+      canProcess: json['can_process'] == true || json['can_process'] == 1,
+      invoiceUrl: json['invoice_url']?.toString(),
+      labelUrl: json['label_url']?.toString(),
       items: rawItems.whereType<Map<String, dynamic>>().map(SellerOrderItem.fromJson).toList(),
       trackingEvents: rawEvents.whereType<Map<String, dynamic>>().map(OrderTrackingEvent.fromJson).toList(),
     );

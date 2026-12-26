@@ -178,9 +178,32 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 }),
               ),
               const SizedBox(height: AppSizes.lg),
-              AppButton(
-                label: isLast ? 'Start Shopping' : 'Next',
-                onPressed: _next,
+              Row(
+                children: [
+                  if (_currentIndex > 0) ...[
+                    Expanded(
+                      child: AppButton(
+                        label: 'Back',
+                        variant: AppButtonVariant.outline,
+                        onPressed: () {
+                          HapticFeedback.selectionClick();
+                          _pageCtrl.previousPage(
+                            duration: const Duration(milliseconds: 260),
+                            curve: Curves.easeOutCubic,
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: AppSizes.md),
+                  ],
+                  Expanded(
+                    flex: 2,
+                    child: AppButton(
+                      label: isLast ? 'Start Shopping' : 'Next',
+                      onPressed: _next,
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: AppSizes.sm),
               const Text(

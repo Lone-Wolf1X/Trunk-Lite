@@ -15,8 +15,12 @@ Options -Indexes
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteRule ^(config|includes|database|logs|backups|cache)/ - [F,L]
+  RewriteRule ^(config|includes|database|logs|backups|cache|tests|scripts)/ - [F,L]
   RewriteRule ^api/v1/(config|helpers|middleware)/ - [F,L]
+</IfModule>
+
+<IfModule mod_brotli.c>
+  AddOutputFilterByType BROTLI_COMPRESS text/html text/plain text/css application/javascript application/json image/svg+xml
 </IfModule>
 
 <IfModule mod_deflate.c>

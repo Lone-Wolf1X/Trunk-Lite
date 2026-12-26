@@ -145,11 +145,14 @@ function save_product_review(PDO $pdo, array $input, array $rawFiles = []): arra
         return ['ok' => false, 'message' => 'Please enter a valid email address.'];
     }
 
-    // Check delivered purchase verification
+    // Check delivered purchase verification (customer-centric: only delivered buyers can review)
     $verifiedOrderId = $customerId !== null
         ? find_delivered_order_for_review($pdo, $customerId, $productId, $requestedOrderId)
         : null;
-    $isVerifiedPurchase = $verifiedOrderId !== null;
+    if ($verifiedOrderId === null) {
+        return ['ok' => false, 'message' => 'Only customers who have received a delivered order for this product can submit a review.'];
+    }
+    $isVerifiedPurchase = true;
 
     if ($verifiedOrderId !== null) {
         $dup = $pdo->prepare('SELECT review_id FROM product_reviews WHERE product_id = ? AND (order_id = ? OR (customer_id IS NOT NULL AND customer_id = ?)) LIMIT 1');

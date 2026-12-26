@@ -11,8 +11,9 @@ class ApiClient {
     _dio = Dio(
       BaseOptions(
         baseUrl: ApiEndpoints.baseUrl,
-        connectTimeout: const Duration(seconds: 30),
-        receiveTimeout: const Duration(seconds: 30),
+        connectTimeout: const Duration(seconds: 12),
+        receiveTimeout: const Duration(seconds: 18),
+        sendTimeout: const Duration(seconds: 18),
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
@@ -23,6 +24,7 @@ class ApiClient {
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
+          options.headers['X-Trace-Id'] = 'app-${DateTime.now().microsecondsSinceEpoch}';
           final token = await SecureStorage.getToken();
           if (token != null && token.isNotEmpty) {
             options.headers['Authorization'] = 'Bearer $token';

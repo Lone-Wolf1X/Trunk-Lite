@@ -39,21 +39,33 @@ class WishlistProvider extends ChangeNotifier {
     }
   }
 
-  Future<String?> toggle(int productId) async {
+  Future<String?> toggle(int productId, {Product? optimisticProduct}) async {
+    final wasIn = isInWishlist(productId);
+    final backup = List<Product>.from(_items);
+
+    // Optimistic UI update
+    if (wasIn) {
+      _items.removeWhere((p) => p.productId == productId);
+    } else if (optimisticProduct != null) {
+      _items.insert(0, optimisticProduct);
+    }
+    notifyListeners();
+
     try {
-      if (isInWishlist(productId)) {
+      if (wasIn) {
         await _repo.removeFromWishlist(productId);
-        _items.removeWhere((p) => p.productId == productId);
-        notifyListeners();
-        return null;
       } else {
         await _repo.addToWishlist(productId);
         await loadWishlist();
-        return null;
       }
+      return null;
     } on ApiException catch (e) {
+      _items = backup;
+      notifyListeners();
       return e.message;
     } catch (_) {
+      _items = backup;
+      notifyListeners();
       return 'Wishlist update failed.';
     }
   }

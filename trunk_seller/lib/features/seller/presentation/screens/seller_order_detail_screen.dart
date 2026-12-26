@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/constants/app_colors.dart';
@@ -183,7 +184,38 @@ class _SellerOrderDetailScreenState extends State<SellerOrderDetailScreen> {
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                const Text(
+                  'Quick Presets',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.textMuted),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ('picked', 'Packaging'),
+                    ('picked', 'Courier Partner Assigned'),
+                    ('picked', 'Dispatched by Seller'),
+                    ('in_transit', 'Logistics Hub Processing'),
+                    ('in_transit', 'In Transit'),
+                    ('in_transit', 'Received at Destination Hub'),
+                    ('out_for_delivery', 'Out for Delivery'),
+                    ('delivered', 'Delivered'),
+                  ].map((preset) {
+                    return ActionChip(
+                      label: Text(preset.$2, style: const TextStyle(fontSize: 11)),
+                      onPressed: () {
+                        setDialogState(() {
+                          selectedType = preset.$1;
+                          titleCtrl.text = preset.$2;
+                        });
+                      },
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: AppSizes.sm),
                 DropdownButtonFormField<String>(
                   value: selectedType,
                   decoration: const InputDecoration(labelText: 'Event Type'),
@@ -345,7 +377,9 @@ class _SellerOrderDetailScreenState extends State<SellerOrderDetailScreen> {
               Text('Tracking Code: ${order.trackingCode}'),
             if (order.deliveryEstimate != null && order.deliveryEstimate!.isNotEmpty)
               Text('Delivery Estimate: ${order.deliveryEstimate}'),
-            if (order.trackingUrl != null && order.trackingUrl!.trim().isNotEmpty) ...[
+            if (order.orderStatus != 'delivered' &&
+                order.trackingUrl != null &&
+                order.trackingUrl!.trim().isNotEmpty) ...[
               const SizedBox(height: AppSizes.xs),
               OutlinedButton.icon(
                 onPressed: () async {
@@ -455,6 +489,41 @@ class _SellerOrderDetailScreenState extends State<SellerOrderDetailScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _buildStatusTimeline(order.orderStatus),
+            if (order.invoiceUrl != null || order.labelUrl != null) ...[
+              const SizedBox(height: AppSizes.md),
+              Row(
+                children: [
+                  if (order.invoiceUrl != null && order.invoiceUrl!.isNotEmpty)
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final uri = Uri.tryParse(order.invoiceUrl!);
+                          if (uri != null) {
+                            await launchUrl(uri, mode: LaunchMode.externalApplication);
+                          }
+                        },
+                        icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                        label: const Text('Print Invoice'),
+                      ),
+                    ),
+                  if (order.invoiceUrl != null && order.labelUrl != null)
+                    const SizedBox(width: 8),
+                  if (order.labelUrl != null && order.labelUrl!.isNotEmpty)
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final uri = Uri.tryParse(order.labelUrl!);
+                          if (uri != null) {
+                            await launchUrl(uri, mode: LaunchMode.externalApplication);
+                          }
+                        },
+                        icon: const Icon(Icons.qr_code_2_outlined, size: 18),
+                        label: const Text('Barcode Label'),
+                      ),
+                    ),
+                ],
+              ),
+            ],
             const SizedBox(height: AppSizes.lg),
             Card(
               child: Padding(
@@ -490,33 +559,102 @@ class _SellerOrderDetailScreenState extends State<SellerOrderDetailScreen> {
                     ),
                   ),
                 )),
+            if (order.invoiceUrl != null || order.labelUrl != null) ...[
+              const SizedBox(height: AppSizes.md),
+              Row(
+                children: [
+                  if (order.invoiceUrl != null && order.invoiceUrl!.isNotEmpty)
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final uri = Uri.tryParse(order.invoiceUrl!);
+                          if (uri != null) {
+                            await launchUrl(uri, mode: LaunchMode.externalApplication);
+                          }
+                        },
+                        icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                        label: const Text('Print Invoice'),
+                      ),
+                    ),
+                  if (order.invoiceUrl != null && order.labelUrl != null)
+                    const SizedBox(width: 8),
+                  if (order.labelUrl != null && order.labelUrl!.isNotEmpty)
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final uri = Uri.tryParse(order.labelUrl!);
+                          if (uri != null) {
+                            await launchUrl(uri, mode: LaunchMode.externalApplication);
+                          }
+                        },
+                        icon: const Icon(Icons.qr_code_2_outlined, size: 18),
+                        label: const Text('Barcode Label'),
+                      ),
+                    ),
+                ],
+              ),
+            ],
             const SizedBox(height: AppSizes.lg),
-            if (order.orderStatus == 'pending')
-              AppButton(
-                label: 'Confirm Order',
-                onPressed: () => _updateStatus('confirmed'),
-              ),
-            if (order.orderStatus == 'confirmed')
-              AppButton(
-                label: 'Mark Packed',
-                onPressed: () => _updateStatus('packed'),
-              ),
-            if (order.orderStatus == 'packed')
-              AppButton(
-                label: 'Mark Dispatched',
-                onPressed: _showDispatchDialog,
-              ),
-            if (order.orderStatus == 'dispatched')
-              AppButton(
-                label: 'Mark Delivered',
-                onPressed: () => _updateStatus('delivered'),
-              ),
-            if (order.orderStatus == 'packed' || order.orderStatus == 'dispatched') ...[
+            if (!order.canProcess)
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.warningLight,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.warning.withOpacity(0.35)),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.admin_panel_settings_outlined, color: AppColors.warning),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        !order.delegationEnabled
+                            ? 'Orders are currently processed by TRUNK Admin. Once Admin enables Seller Delegation, you can confirm & dispatch orders directly here.'
+                            : 'Payment verification pending by TRUNK Admin. Once Admin verifies payment, Confirm & Dispatch actions will unlock here.',
+                        style: const TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.textPrimary),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else ...[
+              if (order.orderStatus == 'pending')
+                AppButton(
+                  label: 'Confirm Order',
+                  onPressed: () => _updateStatus('confirmed'),
+                ),
+              if (order.orderStatus == 'confirmed')
+                AppButton(
+                  label: 'Mark Packed',
+                  onPressed: () => _updateStatus('packed'),
+                ),
+              if (order.orderStatus == 'packed')
+                AppButton(
+                  label: 'Mark Dispatched',
+                  onPressed: _showDispatchDialog,
+                ),
+              if (order.orderStatus == 'dispatched')
+                AppButton(
+                  label: 'Mark Delivered',
+                  onPressed: () => _updateStatus('delivered'),
+                ),
+              if (order.orderStatus == 'packed' || order.orderStatus == 'dispatched') ...[
+                const SizedBox(height: AppSizes.sm),
+                OutlinedButton.icon(
+                  onPressed: _showAddTrackingEventDialog,
+                  icon: const Icon(Icons.add_location_alt_outlined),
+                  label: const Text('Add Tracking Event'),
+                ),
+              ],
+            ],
+            if (['confirmed', 'packed', 'dispatched', 'delivered'].contains(order.orderStatus)) ...[
               const SizedBox(height: AppSizes.sm),
               OutlinedButton.icon(
-                onPressed: _showAddTrackingEventDialog,
-                icon: const Icon(Icons.add_location_alt_outlined),
-                label: const Text('Add Tracking Event'),
+                onPressed: () => context.push('/seller/orders/${order.orderId}/invoice'),
+                icon: const Icon(Icons.receipt_long_outlined),
+                label: const Text('View / Download Seller Invoice'),
               ),
             ],
           ],

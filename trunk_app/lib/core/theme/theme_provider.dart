@@ -7,10 +7,21 @@ enum SeasonalThemeMode { classic, valentine, newYear }
 
 class ThemeProvider extends ChangeNotifier {
   static const String _storageKey = 'seasonal_theme_mode';
+  static const String _snowKey = 'snowfall_enabled';
 
   SeasonalThemeMode _mode = SeasonalThemeMode.classic;
+  bool _snowfallEnabled = true;
 
   SeasonalThemeMode get mode => _mode;
+  bool get snowfallEnabled => _snowfallEnabled;
+
+  Future<void> setSnowfall(bool enabled) async {
+    _snowfallEnabled = enabled;
+    notifyListeners();
+    try {
+      await LocalStorage.saveBool(_snowKey, enabled);
+    } catch (_) {}
+  }
 
   Color get primaryColor {
     switch (_mode) {

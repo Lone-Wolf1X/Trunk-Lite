@@ -10,7 +10,7 @@ $scriptFile = basename($scriptPath);
 $inAdmin = str_contains($scriptPath, '/admin/');
 $inSeller = str_contains($scriptPath, '/seller/');
 $isPanel = $inAdmin || $inSeller;
-$showSidebar = ($inAdmin && is_admin()) || ($inSeller && is_seller());
+$showSidebar = ($inAdmin && is_admin() && $scriptFile !== 'login.php') || ($inSeller && is_seller() && !in_array($scriptFile, ['onboarding.php', 'login.php'], true));
 
 $pageTitle = $pageTitle ?? 'TRUNK — Curated Gift Hampers & Essentials';
 $seasonalEffect = $isPanel ? null : active_seasonal_effect();
@@ -236,7 +236,6 @@ $notifs = $showSidebar ? unread_notifications($panelRole, is_int($panelUid) ? $p
                 <li><hr class="dropdown-divider"></li>
                 <li><a class="dropdown-item small rounded-3" href="<?= e($base) ?>seller/onboarding.php"><i class="bi bi-shop me-2"></i>Become a Seller</a></li>
                 <li><a class="dropdown-item small rounded-3" href="<?= e($base) ?>seller/login.php"><i class="bi bi-person-badge me-2"></i>Seller Login</a></li>
-                <li><a class="dropdown-item small rounded-3" href="<?= e($base) ?>admin/login.php"><i class="bi bi-shield-lock me-2"></i>Admin Login</a></li>
               <?php endif; ?>
             </ul>
           </div>
@@ -277,6 +276,7 @@ $notifs = $showSidebar ? unread_notifications($panelRole, is_int($panelUid) ? $p
           <a href="<?= e($base) ?>customer-account.php" class="list-group-item list-group-item-action fw-semibold"><i class="bi bi-person me-2 text-success"></i>My Account</a>
         <?php else: ?>
           <a href="<?= e($base) ?>customer-login.php" class="list-group-item list-group-item-action fw-semibold"><i class="bi bi-box-arrow-in-right me-2 text-success"></i>Customer Login</a>
+          <a href="<?= e($base) ?>seller/login.php" class="list-group-item list-group-item-action fw-semibold"><i class="bi bi-person-badge me-2 text-success"></i>Seller Login</a>
           <a href="<?= e($base) ?>seller/onboarding.php" class="list-group-item list-group-item-action fw-semibold"><i class="bi bi-shop me-2 text-success"></i>Become a Seller</a>
         <?php endif; ?>
       </div>
@@ -298,6 +298,7 @@ $notifs = $showSidebar ? unread_notifications($panelRole, is_int($panelUid) ? $p
     <?php if ($inAdmin): ?>
       <a href="index.php" class="side-link <?= $scriptFile === 'index.php' ? 'active' : '' ?>"><i class="bi bi-speedometer2"></i><span class="side-text">Dashboard</span></a>
       <a href="orders.php" class="side-link <?= $scriptFile === 'orders.php' ? 'active' : '' ?>"><i class="bi bi-receipt"></i><span class="side-text">Orders &amp; Verify</span></a>
+      <a href="returns.php" class="side-link <?= $scriptFile === 'returns.php' ? 'active' : '' ?>"><i class="bi bi-arrow-return-left"></i><span class="side-text">Returns &amp; Refunds</span></a>
       <a href="products.php" class="side-link <?= in_array($scriptFile, ['products.php', 'product-review.php'], true) ? 'active' : '' ?>"><i class="bi bi-box-seam"></i><span class="side-text">Products &amp; Review</span></a>
       <a href="categories.php" class="side-link <?= $scriptFile === 'categories.php' ? 'active' : '' ?>"><i class="bi bi-tags"></i><span class="side-text">Categories</span></a>
       <a href="seller-hub.php" class="side-link <?= in_array($scriptFile, ['seller-hub.php', 'sellers.php', 'seller-view.php', 'kyc-review.php'], true) ? 'active' : '' ?>"><i class="bi bi-shop"></i><span class="side-text">Seller Hub</span></a>
@@ -306,6 +307,8 @@ $notifs = $showSidebar ? unread_notifications($panelRole, is_int($panelUid) ? $p
       <a href="customers.php" class="side-link <?= $scriptFile === 'customers.php' ? 'active' : '' ?>"><i class="bi bi-people"></i><span class="side-text">Customers</span></a>
       <a href="settlements.php" class="side-link <?= str_starts_with($scriptFile, 'settlement') ? 'active' : '' ?>"><i class="bi bi-cash-stack"></i><span class="side-text">Settlements</span></a>
       <a href="campaigns.php" class="side-link <?= $scriptFile === 'campaigns.php' ? 'active' : '' ?>"><i class="bi bi-camera-reels"></i><span class="side-text">Campaigns</span></a>
+      <a href="vouchers.php" class="side-link <?= $scriptFile === 'vouchers.php' ? 'active' : '' ?>"><i class="bi bi-ticket-perforated"></i><span class="side-text">Vouchers &amp; Points</span></a>
+      <a href="broadcast.php" class="side-link <?= $scriptFile === 'broadcast.php' ? 'active' : '' ?>"><i class="bi bi-megaphone"></i><span class="side-text">Broadcast</span></a>
       <a href="banners.php" class="side-link <?= $scriptFile === 'banners.php' ? 'active' : '' ?>"><i class="bi bi-images"></i><span class="side-text">Hero &amp; Ticker</span></a>
       <a href="reviews.php" class="side-link <?= $scriptFile === 'reviews.php' ? 'active' : '' ?>"><i class="bi bi-star"></i><span class="side-text">Reviews</span></a>
       <a href="seasonal-effects.php" class="side-link <?= $scriptFile === 'seasonal-effects.php' ? 'active' : '' ?>"><i class="bi bi-snow2"></i><span class="side-text">Seasonal Effects</span></a>
@@ -324,6 +327,7 @@ $notifs = $showSidebar ? unread_notifications($panelRole, is_int($panelUid) ? $p
       <a href="inventory.php" class="side-link <?= $scriptFile === 'inventory.php' ? 'active' : '' ?>"><i class="bi bi-boxes"></i><span class="side-text">Inventory</span></a>
       <a href="earnings.php" class="side-link <?= $scriptFile === 'earnings.php' ? 'active' : '' ?>"><i class="bi bi-graph-up-arrow"></i><span class="side-text">Earnings</span></a>
       <a href="pricing.php" class="side-link <?= $scriptFile === 'pricing.php' ? 'active' : '' ?>"><i class="bi bi-tags"></i><span class="side-text">Pricing &amp; Rules</span></a>
+      <a href="vouchers.php" class="side-link <?= $scriptFile === 'vouchers.php' ? 'active' : '' ?>"><i class="bi bi-ticket-perforated"></i><span class="side-text">Vouchers</span></a>
       <a href="settlements.php" class="side-link <?= str_starts_with($scriptFile, 'settlement') ? 'active' : '' ?>"><i class="bi bi-cash-coin"></i><span class="side-text">Settlements</span></a>
       <a href="reviews.php" class="side-link <?= $scriptFile === 'reviews.php' ? 'active' : '' ?>"><i class="bi bi-star"></i><span class="side-text">Reviews</span></a>
       <a href="activity.php" class="side-link <?= $scriptFile === 'activity.php' ? 'active' : '' ?>"><i class="bi bi-clock-history"></i><span class="side-text">My Activity</span></a>

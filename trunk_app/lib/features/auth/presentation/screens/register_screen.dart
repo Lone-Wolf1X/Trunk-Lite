@@ -142,6 +142,21 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   isLoading: isLoading,
                   onPressed: _submit,
                 ),
+                const SizedBox(height: AppSizes.sm),
+                AppButton(
+                  label: 'Continue with Google',
+                  variant: AppButtonVariant.outline,
+                  icon: Icons.g_mobiledata_rounded,
+                  isLoading: isLoading,
+                  onPressed: () async {
+                    final auth = context.read<AuthProvider>();
+                    final ok = await auth.loginWithGoogle();
+                    if (!context.mounted) return;
+                    if (!ok && auth.error != null) {
+                      AppHelpers.showSnackBar(context, auth.error!, isError: true);
+                    }
+                  },
+                ),
                 const SizedBox(height: AppSizes.md),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,

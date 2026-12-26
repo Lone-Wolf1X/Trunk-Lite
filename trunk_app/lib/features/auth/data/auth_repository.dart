@@ -15,6 +15,14 @@ class AuthRepository {
     return AuthResponse.fromJson(res.data as Map<String, dynamic>);
   }
 
+  Future<AuthResponse> loginWithGoogle(String idToken) async {
+    final res = await _client.post(
+      ApiEndpoints.authGoogle,
+      data: {'id_token': idToken},
+    );
+    return AuthResponse.fromJson(res.data as Map<String, dynamic>);
+  }
+
   Future<AuthResponse> register({
     required String name,
     required String email,

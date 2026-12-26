@@ -92,6 +92,25 @@ class SellerController
         );
         $setStmt->execute([$vid]);
 
+        $salesRows = $salesStmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($salesRows as &$sr) {
+            $sr['total'] = (float) ($sr['total'] ?? 0);
+        }
+        unset($sr);
+
+        $psRows = $psStmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($psRows as &$pr) {
+            $pr['count'] = (int) ($pr['count'] ?? 0);
+        }
+        unset($pr);
+
+        $setRows = $setStmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($setRows as &$stRow) {
+            $stRow['settlement_id'] = (int) ($stRow['settlement_id'] ?? 0);
+            $stRow['amount_npr'] = (float) ($stRow['amount_npr'] ?? 0);
+        }
+        unset($stRow);
+
         json_success('Seller dashboard fetched.', [
             'kpis' => [
                 'pending_balance_npr' => (float)$v['pending_balance'],
@@ -103,10 +122,10 @@ class SellerController
                 'avg_rating'          => $avgRating !== null ? round((float)$avgRating, 2) : 0.0,
             ],
             'charts' => [
-                'sales_last_30_days' => $salesStmt->fetchAll(PDO::FETCH_ASSOC),
-                'product_status'     => $psStmt->fetchAll(PDO::FETCH_ASSOC),
+                'sales_last_30_days' => $salesRows,
+                'product_status'     => $psRows,
             ],
-            'recent_settlements' => $setStmt->fetchAll(PDO::FETCH_ASSOC),
+            'recent_settlements' => $setRows,
         ]);
     }
 
@@ -235,16 +254,27 @@ class SellerController
 
         $errors = [];
         if ($name === '') {
-            $errors['name'] = 'name is required.';
+            $errors['name'] = 'Product name is required.';
+        }
+        if ($categoryId <= 0 && $targetStatus === 'draft') {
+            $defCat = $this->pdo->prepare('SELECT category_id FROM vendor_categories WHERE vendor_id = ? LIMIT 1');
+            $defCat->execute([$vid]);
+            $categoryId = (int)($defCat->fetchColumn() ?: 0);
         }
         if ($categoryId <= 0) {
             $errors['category_id'] = 'category_id is required.';
         }
-        if ($price <= 0) {
-            $errors['price_npr'] = 'price_npr must be greater than 0.';
-        }
-        if ($isWholesale && ($wsPrice === null || $wsPrice <= 0 || $wsMinQty < 1)) {
-            $errors['wholesale_price_npr'] = 'wholesale_price_npr and wholesale_min_qty are required for wholesale.';
+        if ($targetStatus !== 'draft') {
+            if ($price <= 0) {
+                $errors['price_npr'] = 'price_npr must be greater than 0 before submitting.';
+            }
+            $descCheck = trim((string)($in['description'] ?? ''));
+            if ($descCheck === '') {
+                $errors['description'] = 'Description is required before submitting for review.';
+            }
+            if ($isWholesale && ($wsPrice === null || $wsPrice <= 0 || $wsMinQty < 1)) {
+                $errors['wholesale_price_npr'] = 'wholesale_price_npr and wholesale_min_qty are required for wholesale.';
+            }
         }
         if ($errors !== []) {
             json_error('Validation failed.', 422, $errors);
@@ -377,6 +407,8 @@ class SellerController
         $offer = array_key_exists('offer_price_npr', $in) ? ($in['offer_price_npr'] !== '' && $in['offer_price_npr'] !== null ? (float)$in['offer_price_npr'] : null) : $existing['offer_price_npr'];
         $stockQty = isset($in['stock_qty']) ? max(0, (int)$in['stock_qty']) : (int)$existing['stock_qty'];
         $desc = array_key_exists('description', $in) ? trim((string)$in['description']) : (string)$existing['description'];
+        $paymentRaw = (string)($in['payment_mode'] ?? $existing['payment_mode'] ?? 'both');
+        $paymentMode = in_array($paymentRaw, ['cod', 'pay_first', 'both'], true) ? $paymentRaw : 'both';
         $taxType = (string)($in['tax_type'] ?? $existing['tax_type'] ?? 'non_vat');
         $taxResolved = resolve_seller_tax($this->pdo, $vid, $taxType);
         if (!empty($taxResolved['error'])) {
@@ -392,8 +424,8 @@ class SellerController
         }
 
         $this->pdo->prepare(
-            'UPDATE products SET category_id = ?, name = ?, description = ?, price_npr = ?, mrp_npr = ?, offer_price_npr = ?, stock_qty = ?, tax_type = ?, vat_rate = ?, approval_status = ?, rejection_reason = IF(? = "pending", NULL, rejection_reason) WHERE product_id = ? AND vendor_id = ?'
-        )->execute([$categoryId, $name, $desc, $price, $mrp, $offer, $stockQty, $taxResolved['tax_type'], $taxResolved['vat_rate'], $newStatus, $newStatus, $productId, $vid]);
+            'UPDATE products SET category_id = ?, name = ?, description = ?, price_npr = ?, mrp_npr = ?, offer_price_npr = ?, stock_qty = ?, payment_mode = ?, tax_type = ?, vat_rate = ?, approval_status = ?, rejection_reason = IF(? = "pending", NULL, rejection_reason) WHERE product_id = ? AND vendor_id = ?'
+        )->execute([$categoryId, $name, $desc, $price, $mrp, $offer, $stockQty, $paymentMode, $taxResolved['tax_type'], $taxResolved['vat_rate'], $newStatus, $newStatus, $productId, $vid]);
 
         if ($newStatus === 'pending' && $existing['approval_status'] !== 'pending') {
             $this->pdo->prepare(
@@ -422,6 +454,16 @@ class SellerController
         $vcChk->execute([$vid, (int)$existing['category_id']]);
         if (!$vcChk->fetchColumn()) {
             json_error('Category is no longer assigned to your seller account.', 403);
+        }
+        $missing = [];
+        if (trim((string)($existing['name'] ?? '')) === '') $missing[] = 'Product Name';
+        if ((float)($existing['price_npr'] ?? 0) <= 0) $missing[] = 'Valid Price (> 0)';
+        if (trim((string)($existing['description'] ?? '')) === '') $missing[] = 'Description';
+        $imgChk = $this->pdo->prepare('SELECT 1 FROM product_images WHERE product_id = ? LIMIT 1');
+        $imgChk->execute([$productId]);
+        if (!$imgChk->fetchColumn()) $missing[] = 'At least 1 Product Image';
+        if ($missing !== []) {
+            json_error('Please complete required fields before submitting: ' . implode(', ', $missing), 422);
         }
         $this->pdo->prepare('UPDATE products SET approval_status = "pending", rejection_reason = NULL WHERE product_id = ? AND vendor_id = ?')
             ->execute([$productId, $vid]);
@@ -872,8 +914,20 @@ class SellerController
              FROM order_items WHERE order_id = ? AND vendor_id = ?'
         );
         foreach ($orders as &$o) {
-            $itemStmt->execute([(int)$o['order_id'], $vid]);
-            $o['items'] = $itemStmt->fetchAll(PDO::FETCH_ASSOC);
+            $o['order_id'] = (int) $o['order_id'];
+            $o['total_npr'] = (float) ($o['total_npr'] ?? 0);
+            $itemStmt->execute([$o['order_id'], $vid]);
+            $oItems = $itemStmt->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($oItems as &$oi) {
+                $oi['order_item_id'] = (int) $oi['order_item_id'];
+                $oi['product_id'] = (int) $oi['product_id'];
+                $oi['quantity'] = (int) $oi['quantity'];
+                $oi['unit_price_npr'] = (float) ($oi['unit_price_npr'] ?? 0);
+                $oi['line_total_npr'] = (float) ($oi['line_total_npr'] ?? 0);
+                $oi['seller_earning_npr'] = (float) ($oi['seller_earning_npr'] ?? 0);
+            }
+            unset($oi);
+            $o['items'] = $oItems;
         }
         unset($o);
 
@@ -896,12 +950,33 @@ class SellerController
             json_error('Order not found.', 404);
         }
 
+        $order['order_id'] = (int) $order['order_id'];
+        $order['customer_id'] = isset($order['customer_id']) && $order['customer_id'] !== null ? (int) $order['customer_id'] : null;
+        $order['subtotal_npr'] = (float) ($order['subtotal_npr'] ?? 0);
+        $order['discount_npr'] = (float) ($order['discount_npr'] ?? 0);
+        $order['delivery_fee_npr'] = (float) ($order['delivery_fee_npr'] ?? 0);
+        $order['total_npr'] = (float) ($order['total_npr'] ?? 0);
+        require_once dirname(__DIR__, 3) . '/includes/delivery_helpers.php';
+        $delegationEnabled = is_seller_order_delegation_enabled();
+        $isPaidOrCod = (($order['payment_mode'] ?? '') === 'cod') || (($order['payment_status'] ?? '') === 'verified');
+        $order['delegation_enabled'] = $delegationEnabled;
+        $order['can_process'] = $delegationEnabled && $isPaidOrCod;
+
         $itemStmt = $this->pdo->prepare(
             'SELECT order_item_id, product_id, product_name, quantity, unit_price_npr, line_total_npr, seller_earning_npr
              FROM order_items WHERE order_id = ? AND vendor_id = ?'
         );
         $itemStmt->execute([$orderId, $vid]);
         $items = $itemStmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($items as &$it) {
+            $it['order_item_id'] = (int) $it['order_item_id'];
+            $it['product_id'] = (int) $it['product_id'];
+            $it['quantity'] = (int) $it['quantity'];
+            $it['unit_price_npr'] = (float) ($it['unit_price_npr'] ?? 0);
+            $it['line_total_npr'] = (float) ($it['line_total_npr'] ?? 0);
+            $it['seller_earning_npr'] = (float) ($it['seller_earning_npr'] ?? 0);
+        }
+        unset($it);
 
         $events = get_tracking_events($this->pdo, $orderId);
         $histStmt = $this->pdo->prepare(
@@ -909,6 +984,10 @@ class SellerController
              FROM order_status_history WHERE order_id = ? ORDER BY created_at ASC, id ASC'
         );
         $histStmt->execute([$orderId]);
+
+        $invTok = urlencode(payment_token($order));
+        $order['invoice_url'] = image_full_url("invoice.php?order_id={$orderId}&vendor_id={$vid}&token={$invTok}");
+        $order['label_url'] = image_full_url("shipping-label.php?order_id={$orderId}&vendor_id={$vid}&token={$invTok}");
 
         json_success('Seller order fetched.', [
             'order'           => $order,
@@ -922,6 +1001,10 @@ class SellerController
     {
         $vid = $this->sellerId();
         $uid = $this->sellerUserId();
+        require_once dirname(__DIR__, 3) . '/includes/delivery_helpers.php';
+        if (!is_seller_order_delegation_enabled()) {
+            json_error('Order processing is currently managed by TRUNK Admin.', 403);
+        }
         $data = get_json_input();
         $newStatus = strtolower(trim((string)($data['status'] ?? '')));
         if ($newStatus === 'shipped') {
@@ -939,13 +1022,17 @@ class SellerController
         }
 
         $chk = $this->pdo->prepare(
-            'SELECT o.order_id FROM orders o
+            'SELECT o.order_id, o.payment_mode, o.payment_status FROM orders o
              JOIN order_items oi ON oi.order_id = o.order_id
              WHERE o.order_id = ? AND oi.vendor_id = ? LIMIT 1'
         );
         $chk->execute([$orderId, $vid]);
-        if (!$chk->fetch(PDO::FETCH_ASSOC)) {
+        $chkRow = $chk->fetch(PDO::FETCH_ASSOC);
+        if (!$chkRow) {
             json_error('Order not found.', 404);
+        }
+        if (($chkRow['payment_mode'] ?? '') !== 'cod' && ($chkRow['payment_status'] ?? '') !== 'verified') {
+            json_error('Payment must be verified by TRUNK Admin before seller can process this order.', 403);
         }
 
         $res = order_transition($this->pdo, $orderId, $newStatus, $uid, 'seller', $reason !== '' ? $reason : null, [
@@ -966,13 +1053,17 @@ class SellerController
     {
         $vid = $this->sellerId();
         $chk = $this->pdo->prepare(
-            'SELECT o.order_id FROM orders o
+            'SELECT o.order_id, o.payment_mode, o.payment_status FROM orders o
              JOIN order_items oi ON oi.order_id = o.order_id
              WHERE o.order_id = ? AND oi.vendor_id = ? LIMIT 1'
         );
         $chk->execute([$orderId, $vid]);
-        if (!$chk->fetch(PDO::FETCH_ASSOC)) {
+        $chkRow = $chk->fetch(PDO::FETCH_ASSOC);
+        if (!$chkRow) {
             json_error('Order not found.', 404);
+        }
+        if (($chkRow['payment_mode'] ?? '') !== 'cod' && ($chkRow['payment_status'] ?? '') !== 'verified') {
+            json_error('Payment must be verified by TRUNK Admin before seller can process this order.', 403);
         }
 
         $data = get_json_input();
@@ -1308,5 +1399,167 @@ class SellerController
             json_error('Notification not found.', 404);
         }
         json_response(['ok' => true, 'message' => 'Marked as read']);
+    }
+
+    /**
+     * GET /api/v1/seller/chats — list customer chat threads (or messages with ?customer_id=X)
+     */
+    public function chats(): void
+    {
+        $vid = $this->sellerId();
+        $customerId = isset($_GET['customer_id']) ? (int)$_GET['customer_id'] : 0;
+
+        if ($customerId > 0) {
+            $this->pdo->prepare(
+                "UPDATE seller_messages SET is_read = 1 WHERE vendor_id = ? AND customer_id = ? AND sender_role = 'customer'"
+            )->execute([$vid, $customerId]);
+
+            $stmt = $this->pdo->prepare(
+                "SELECT m.message_id, m.vendor_id, m.customer_id, m.sender_role, m.product_id, m.message, m.is_read, m.created_at,
+                        c.full_name AS customer_name
+                 FROM seller_messages m
+                 LEFT JOIN customers c ON c.customer_id = m.customer_id
+                 WHERE m.vendor_id = ? AND m.customer_id = ?
+                 ORDER BY m.created_at ASC, m.message_id ASC
+                 LIMIT 200"
+            );
+            $stmt->execute([$vid, $customerId]);
+            $rows = $stmt->fetchAll();
+            foreach ($rows as &$r) {
+                $r['message_id']  = (int)$r['message_id'];
+                $r['vendor_id']   = (int)$r['vendor_id'];
+                $r['customer_id'] = (int)$r['customer_id'];
+                $r['product_id']  = $r['product_id'] !== null ? (int)$r['product_id'] : null;
+                $r['is_read']     = (int)$r['is_read'];
+            }
+            json_response(['ok' => true, 'data' => ['messages' => $rows]]);
+        }
+
+        $stmt = $this->pdo->prepare(
+            "SELECT m.customer_id,
+                    COALESCE(c.full_name, CONCAT('Customer #', m.customer_id)) AS customer_name,
+                    MAX(m.created_at) AS last_message_at,
+                    SUBSTRING_INDEX(GROUP_CONCAT(m.message ORDER BY m.created_at DESC, m.message_id DESC SEPARATOR '|||'), '|||', 1) AS last_message,
+                    SUM(CASE WHEN m.sender_role = 'customer' AND m.is_read = 0 THEN 1 ELSE 0 END) AS unread_count
+             FROM seller_messages m
+             LEFT JOIN customers c ON c.customer_id = m.customer_id
+             WHERE m.vendor_id = ?
+             GROUP BY m.customer_id, c.full_name
+             ORDER BY last_message_at DESC"
+        );
+        $stmt->execute([$vid]);
+        $threads = $stmt->fetchAll();
+        foreach ($threads as &$t) {
+            $t['customer_id']  = (int)$t['customer_id'];
+            $t['unread_count'] = (int)$t['unread_count'];
+        }
+        json_response(['ok' => true, 'data' => ['threads' => $threads]]);
+    }
+
+    /**
+     * POST /api/v1/seller/chats/{customerId} — seller sends reply to customer
+     */
+    public function replyChat(int $customerId): void
+    {
+        $vid = $this->sellerId();
+        $in = get_json_input();
+        $msg = trim((string)($in['message'] ?? ''));
+        if ($msg === '') {
+            json_error('Message cannot be empty.', 422);
+        }
+        if (mb_strlen($msg) > 1000) {
+            json_error('Message too long (max 1000 chars).', 422);
+        }
+
+        $stmt = $this->pdo->prepare(
+            "INSERT INTO seller_messages (vendor_id, customer_id, sender_role, message, is_read)
+             VALUES (?, ?, 'seller', ?, 0)"
+        );
+        $stmt->execute([$vid, $customerId, $msg]);
+        $id = (int)$this->pdo->lastInsertId();
+
+        json_response([
+            'ok' => true,
+            'data' => [
+                'message' => [
+                    'message_id'  => $id,
+                    'vendor_id'   => $vid,
+                    'customer_id' => $customerId,
+                    'sender_role' => 'seller',
+                    'product_id'  => null,
+                    'message'     => $msg,
+                    'is_read'     => 0,
+                    'created_at'  => date('Y-m-d H:i:s'),
+                ],
+            ],
+        ], 201);
+    }
+
+    /**
+     * GET /api/v1/seller/orders/{orderId}/invoice — seller-scoped TRUNK Tax Invoice JSON
+     */
+    public function orderInvoice(int $orderId): void
+    {
+        $vid = $this->sellerId();
+
+        $chk = $this->pdo->prepare('SELECT COUNT(*) FROM order_items WHERE order_id = ? AND vendor_id = ?');
+        $chk->execute([$orderId, $vid]);
+        if ((int) $chk->fetchColumn() === 0) {
+            json_error('Order not found for your store.', 404);
+        }
+
+        require_once __DIR__ . '/../../../includes/invoice_helper.php';
+        $bundle = build_order_invoices($this->pdo, $orderId, $vid);
+        if (!$bundle || empty($bundle['order']) || empty($bundle['invoices'])) {
+            json_error('Invoice not available for this order.', 404);
+        }
+
+        $ord = $bundle['order'];
+        $invoices = [];
+        foreach ($bundle['invoices'] as $inv) {
+            $items = [];
+            foreach (($inv['items'] ?? []) as $it) {
+                $items[] = [
+                    'product_name'  => (string) ($it['product_name'] ?? ''),
+                    'variant_label' => !empty($it['variant_label']) ? (string) $it['variant_label'] : null,
+                    'quantity'      => (int) ($it['quantity'] ?? 1),
+                    'unit_price'    => round((float) ($it['unit_price_npr'] ?? 0), 2),
+                    'line_total'    => round((float) ($it['line_total_npr'] ?? 0), 2),
+                ];
+            }
+            $invoices[] = [
+                'invoice_no'    => (string) $inv['invoice_no'],
+                'seller_name'   => (string) $inv['seller_name'],
+                'pan_no'        => !empty($inv['pan_no']) ? (string) $inv['pan_no'] : null,
+                'vat_no'        => !empty($inv['vat_no']) ? (string) $inv['vat_no'] : null,
+                'is_vat'        => !empty($inv['is_vat']),
+                'taxable_total' => round((float) $inv['taxable_total'], 2),
+                'vat_total'     => round((float) $inv['vat_total'], 2),
+                'grand_total'   => round((float) $inv['grand_total'], 2),
+                'items'         => $items,
+            ];
+        }
+
+        json_success('Seller invoice loaded.', [
+            'platform' => [
+                'name'          => 'TRUNK Platform',
+                'tagline'       => 'Made in Nepal • Seller Tax Invoice',
+                'support_email' => 'support@trunk.com.np',
+            ],
+            'order' => [
+                'order_id'       => (int) $ord['order_id'],
+                'order_number'   => (string) $ord['order_number'],
+                'order_status'   => (string) $ord['order_status'],
+                'payment_type'   => (string) ($ord['payment_type'] ?? 'pay_first'),
+                'payment_status' => (string) ($ord['payment_status'] ?? 'pending'),
+                'created_at'     => (string) ($ord['created_at'] ?? ''),
+                'ship_name'      => (string) ($ord['ship_name'] ?? ''),
+                'ship_phone'     => (string) ($ord['ship_phone'] ?? ''),
+                'ship_address'   => (string) ($ord['ship_address'] ?? ''),
+                'ship_city'      => (string) ($ord['ship_city'] ?? ''),
+                'ship_district'  => (string) ($ord['ship_district'] ?? ''),
+            ],
+            'invoices' => $invoices,
+        ]);
     }
 }

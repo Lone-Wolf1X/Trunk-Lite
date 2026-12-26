@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_sizes.dart';
+import '../../../../core/services/app_update_service.dart';
 import '../../../../core/utils/helpers.dart';
 import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/app_text_field.dart';
@@ -83,29 +84,131 @@ class _SellerProfileScreenState extends State<SellerProfileScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (p != null)
-                  Card(
-                    child: ListTile(
-                      title: Text(p.shopName, style: const TextStyle(fontWeight: FontWeight.w700)),
-                      subtitle: Text('${p.email}\nStatus: ${p.status.toUpperCase()} • KYC: ${p.kycStatus.toUpperCase()}'),
-                      isThreeLine: true,
+                  Container(
+                    padding: const EdgeInsets.all(AppSizes.lg),
+                    margin: const EdgeInsets.only(bottom: AppSizes.lg),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xFF0F3D5E), Color(0xFF0F766E)],
+                      ),
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF0F766E).withOpacity(0.2),
+                          blurRadius: 14,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 28,
+                          backgroundColor: Colors.white.withOpacity(0.2),
+                          child: Text(
+                            p.shopName.isNotEmpty ? p.shopName[0].toUpperCase() : 'S',
+                            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                p.shopName,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                  height: 1.2,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                p.email,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12.5, color: Colors.white70),
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 6,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withOpacity(0.2),
+                                      borderRadius: BorderRadius.circular(99),
+                                    ),
+                                    child: Text(
+                                      'Shop: ${p.status.toUpperCase()}',
+                                      style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.white),
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withOpacity(0.2),
+                                      borderRadius: BorderRadius.circular(99),
+                                    ),
+                                    child: Text(
+                                      'KYC: ${p.kycStatus.toUpperCase()}',
+                                      style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.white),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSizes.md),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text(
+                          'Store & Payout Details',
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: AppSizes.md),
+                        AppTextField(controller: _shopCtrl, label: 'Shop Name'),
+                        const SizedBox(height: AppSizes.sm),
+                        AppTextField(controller: _bankCtrl, label: 'Bank Name'),
+                        const SizedBox(height: AppSizes.sm),
+                        AppTextField(controller: _accNameCtrl, label: 'Account Holder Name'),
+                        const SizedBox(height: AppSizes.sm),
+                        AppTextField(controller: _accNoCtrl, label: 'Account Number'),
+                        const SizedBox(height: AppSizes.sm),
+                        AppTextField(controller: _branchCtrl, label: 'Bank Branch'),
+                        const SizedBox(height: AppSizes.sm),
+                        AppTextField(controller: _cipsCtrl, label: 'ConnectIPS ID'),
+                        const SizedBox(height: AppSizes.sm),
+                        AppTextField(controller: _esewaCtrl, label: 'eSewa ID'),
+                        const SizedBox(height: AppSizes.md),
+                        AppButton(label: 'Save Changes', isLoading: provider.isLoading, onPressed: _save),
+                      ],
+                    ),
+                  ),
+                ),
                 const SizedBox(height: AppSizes.md),
-                AppTextField(controller: _shopCtrl, label: 'Shop Name'),
-                const SizedBox(height: AppSizes.sm),
-                AppTextField(controller: _bankCtrl, label: 'Bank Name'),
-                const SizedBox(height: AppSizes.sm),
-                AppTextField(controller: _accNameCtrl, label: 'Account Holder Name'),
-                const SizedBox(height: AppSizes.sm),
-                AppTextField(controller: _accNoCtrl, label: 'Account Number'),
-                const SizedBox(height: AppSizes.sm),
-                AppTextField(controller: _branchCtrl, label: 'Bank Branch'),
-                const SizedBox(height: AppSizes.sm),
-                AppTextField(controller: _cipsCtrl, label: 'ConnectIPS ID'),
-                const SizedBox(height: AppSizes.sm),
-                AppTextField(controller: _esewaCtrl, label: 'eSewa ID'),
-                const SizedBox(height: AppSizes.lg),
-                AppButton(label: 'Save Changes', isLoading: provider.isLoading, onPressed: _save),
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.system_update_outlined),
+                    title: const Text('Check for App Updates', style: TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: const Text('Installed: v${AppUpdateService.currentVersionName} (Build ${AppUpdateService.currentVersionCode})'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => AppUpdateService.instance.checkAndPromptIfNeeded(context, manual: true),
+                  ),
+                ),
                 const SizedBox(height: AppSizes.md),
                 AppButton(
                   label: 'Logout',

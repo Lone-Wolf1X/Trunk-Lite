@@ -193,8 +193,28 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   }
 
   Future<void> _save({String approvalStatus = 'pending'}) async {
-    if (!_formKey.currentState!.validate()) return;
-    final catId = _selectedCategoryId ?? int.tryParse(_catIdCtrl.text.trim()) ?? 1;
+    final provider = context.read<SellerProvider>();
+    final isDraft = approvalStatus == 'draft';
+
+    if (isDraft) {
+      if (_nameCtrl.text.trim().isEmpty) {
+        AppHelpers.showSnackBar(context, 'Enter at least a Product Name to save a draft.', isError: true);
+        return;
+      }
+    } else {
+      if (!_formKey.currentState!.validate()) return;
+      if (_descCtrl.text.trim().isEmpty) {
+        AppHelpers.showSnackBar(context, 'Description is required before submitting for review.', isError: true);
+        return;
+      }
+      if (widget.productId == null && _images.isEmpty) {
+        AppHelpers.showSnackBar(context, 'Please add at least 1 product image before submitting.', isError: true);
+        return;
+      }
+    }
+
+    final fallbackCatId = provider.categories.isNotEmpty ? provider.categories.first.id : 1;
+    final catId = _selectedCategoryId ?? int.tryParse(_catIdCtrl.text.trim()) ?? fallbackCatId;
     final req = ProductCreateRequest(
       name: _nameCtrl.text.trim(),
       sku: _skuCtrl.text.trim(),
@@ -213,7 +233,6 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       approvalStatus: approvalStatus,
     );
 
-    final provider = context.read<SellerProvider>();
     final err = widget.productId == null
         ? await provider.createProduct(req, images: _images)
         : await provider.updateProduct(widget.productId!, req);
@@ -326,6 +345,27 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                margin: const EdgeInsets.only(bottom: AppSizes.md),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE6F4ED),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFF0F766E).withOpacity(0.2)),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.tips_and_updates_outlined, size: 18, color: Color(0xFF0F766E)),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Quick Tip: Save Draft with just Product Name. Complete Price, Description & Image before Submitting for Review.',
+                        style: TextStyle(fontSize: 12, color: Color(0xFF0F3D5E), height: 1.3),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               if ((_existingStatus == 'returned' || _existingStatus == 'rejected') && (_reviewNote ?? '').isNotEmpty) ...[
                 Container(
                   padding: const EdgeInsets.all(12),

@@ -356,55 +356,121 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                         ],
                       ),
                       const SizedBox(height: AppSizes.md),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: AppButton(
-                              label: 'Add to Cart',
-                              onPressed: p.stockQty > 0
-                                  ? () async {
-                                      if (!context.read<AuthProvider>().isAuthenticated) {
-                                        context.push('/login');
-                                        return;
-                                      }
-                                      final err = await context
-                                          .read<CartProvider>()
-                                          .addToCart(p.productId, quantity: _qty);
-                                      if (!context.mounted) return;
-                                      if (err != null) {
-                                        AppHelpers.showSnackBar(context, err, isError: true);
-                                      } else {
-                                        AppHelpers.showSnackBar(context, 'Added to cart!');
-                                      }
-                                    }
-                                  : null,
+                      // Delivery & Return Trust Badges
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: const Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          children: [
+                            Column(
+                              children: [
+                                Icon(Icons.local_shipping_outlined, size: 20, color: AppColors.primary),
+                                SizedBox(height: 4),
+                                Text('1-5 Days', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                                Text('All Nepal', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                              ],
                             ),
-                          ),
-                          const SizedBox(width: AppSizes.md),
-                          Expanded(
-                            child: AppButton(
-                              label: 'Buy Now',
-                              variant: AppButtonVariant.outline,
-                              onPressed: p.stockQty > 0
-                                  ? () async {
-                                      if (!context.read<AuthProvider>().isAuthenticated) {
-                                        context.push('/login');
-                                        return;
-                                      }
-                                      final err = await context
-                                          .read<CartProvider>()
-                                          .addToCart(p.productId, quantity: _qty);
-                                      if (!context.mounted) return;
-                                      if (err != null) {
-                                        AppHelpers.showSnackBar(context, err, isError: true);
-                                      } else {
-                                        context.push('/checkout');
-                                      }
-                                    }
-                                  : null,
+                            Column(
+                              children: [
+                                Icon(Icons.qr_code_2, size: 20, color: AppColors.success),
+                                SizedBox(height: 4),
+                                Text('COD / QR', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                                Text('Safe Pay', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                              ],
                             ),
-                          ),
-                        ],
+                            Column(
+                              children: [
+                                Icon(Icons.verified_user_outlined, size: 20, color: AppColors.warning),
+                                SizedBox(height: 4),
+                                Text('7-Day Return', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                                Text('Damaged*', style: TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: AppSizes.md),
+                      // Clickable Verified Seller Storefront Card
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: AppColors.primary.withOpacity(0.1),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: (p.vendorLogo != null && p.vendorLogo!.isNotEmpty)
+                                  ? CachedNetworkImage(
+                                      imageUrl: p.vendorLogo!,
+                                      fit: BoxFit.cover,
+                                      errorWidget: (_, __, ___) => const Icon(Icons.storefront, color: AppColors.primary),
+                                    )
+                                  : const Icon(Icons.storefront, color: AppColors.primary),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: InkWell(
+                                onTap: (p.vendorId != null && p.vendorId! > 0)
+                                    ? () => context.push('/seller-store/${p.vendorId}')
+                                    : null,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            p.vendorName ?? 'TRUNK Official',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 14,
+                                            ),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        const Icon(Icons.verified, size: 15, color: AppColors.success),
+                                      ],
+                                    ),
+                                    Text(
+                                      (p.vendorId != null && p.vendorId! > 0)
+                                          ? 'Tap to visit store & see all products'
+                                          : 'Verified Made in Nepal Store',
+                                      style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            if (p.vendorId != null && p.vendorId! > 0)
+                              OutlinedButton.icon(
+                                onPressed: () => context.push(
+                                  '/seller-store/${p.vendorId}/chat?product_id=${p.productId}',
+                                ),
+                                icon: const Icon(Icons.chat_bubble_outline, size: 15),
+                                label: const Text('Chat', style: TextStyle(fontSize: 12)),
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: AppSizes.xl),
                       const Text(
@@ -438,7 +504,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                         ),
                         const SizedBox(height: AppSizes.md),
                         SizedBox(
-                          height: 270,
+                          height: 305,
                           child: ListView.separated(
                             scrollDirection: Axis.horizontal,
                             itemCount: d.related.length,
@@ -455,6 +521,78 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 ),
               ),
             ],
+          );
+        },
+      ),
+      bottomNavigationBar: Consumer<ProductDetailProvider>(
+        builder: (context, provider, _) {
+          final p = provider.detail?.product;
+          if (p == null) return const SizedBox.shrink();
+          return SafeArea(
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                border: const Border(top: BorderSide(color: AppColors.border)),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.05),
+                    blurRadius: 10,
+                    offset: const Offset(0, -3),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: AppButton(
+                      label: p.stockQty > 0 ? 'Add to Bag' : 'Out of Stock',
+                      onPressed: p.stockQty > 0
+                          ? () async {
+                              if (!context.read<AuthProvider>().isAuthenticated) {
+                                context.push('/login');
+                                return;
+                              }
+                              final err = await context
+                                  .read<CartProvider>()
+                                  .addToCart(p.productId, quantity: _qty);
+                              if (!context.mounted) return;
+                              if (err != null) {
+                                AppHelpers.showSnackBar(context, err, isError: true);
+                              } else {
+                                AppHelpers.showSnackBar(context, 'Added to bag!');
+                              }
+                            }
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: AppButton(
+                      label: 'Buy Now',
+                      variant: AppButtonVariant.outline,
+                      onPressed: p.stockQty > 0
+                          ? () async {
+                              if (!context.read<AuthProvider>().isAuthenticated) {
+                                context.push('/login');
+                                return;
+                              }
+                              final err = await context
+                                  .read<CartProvider>()
+                                  .addToCart(p.productId, quantity: _qty);
+                              if (!context.mounted) return;
+                              if (err != null) {
+                                AppHelpers.showSnackBar(context, err, isError: true);
+                              } else {
+                                context.push('/checkout');
+                              }
+                            }
+                          : null,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           );
         },
       ),

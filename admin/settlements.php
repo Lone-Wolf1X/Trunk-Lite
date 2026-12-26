@@ -4,6 +4,32 @@ require_once __DIR__ . '/../config/helpers.php';
 require_admin();
 
 $pdo = db();
+$adminId = (int) ($_SESSION['admin_id'] ?? 0);
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    verify_csrf();
+    $action = (string) ($_POST['action'] ?? '');
+    $reqId = (int) ($_POST['request_id'] ?? 0);
+    if ($reqId > 0 && in_array($action, ['approve_req', 'reject_req', 'mark_paid_req'], true)) {
+        $newStatus = $action === 'approve_req' ? 'approved' : ($action === 'mark_paid_req' ? 'paid' : 'rejected');
+        $pdo->prepare('UPDATE settlement_requests SET status = ?, admin_notes = ?, processed_by = ?, processed_at = NOW() WHERE request_id = ?')
+            ->execute([$newStatus, trim((string) ($_POST['admin_notes'] ?? '')) ?: null, $adminId, $reqId]);
+        log_audit('admin', $adminId, 'settlement_request_' . $newStatus, "Updated seller payout request #{$reqId} to {$newStatus}", 'settlement_requests', $reqId);
+        flash('success', "Seller payout request #{$reqId} marked as {$newStatus}.");
+        redirect('settlements.php');
+    }
+}
+
+$pendingRequests = [];
+try {
+    $pendingRequests = $pdo->query(
+        "SELECT sr.*, v.business_name, v.pending_balance
+         FROM settlement_requests sr
+         JOIN vendors v ON v.vendor_id = sr.vendor_id
+         WHERE sr.status IN ('pending', 'approved')
+         ORDER BY sr.request_id DESC"
+    )->fetchAll(PDO::FETCH_ASSOC);
+} catch (Throwable $e) {}
 $status = trim((string) ($_GET['status'] ?? ''));
 $medium = trim((string) ($_GET['medium'] ?? ''));
 $vendorId = (int) ($_GET['vendor_id'] ?? 0);
@@ -75,6 +101,37 @@ require __DIR__ . '/../includes/header.php';
       <div class="alert alert-danger rounded-4 d-flex justify-content-between align-items-center">
         <span><i class="bi bi-exclamation-triangle-fill me-2"></i><strong><?= $disputedCount ?> Disputed Settlement(s)</strong> require admin attention!</span>
         <a href="settlements.php?status=disputed" class="btn btn-danger btn-sm rounded-pill">View Disputed</a>
+      </div>
+    <?php endif; ?>
+
+    <?php if ($pendingRequests): ?>
+      <div class="bg-white border border-success-subtle rounded-4 p-4 shadow-sm mb-4">
+        <h2 class="h6 fw-bold text-success mb-3"><i class="bi bi-lightning-charge-fill me-1"></i>Instant Seller Payout Requests (<?= count($pendingRequests) ?>)</h2>
+        <div class="table-responsive">
+          <table class="table align-middle small mb-0">
+            <thead><tr><th>#</th><th>Seller</th><th>Requested</th><th>Medium</th><th>Status</th><th class="text-end">Action</th></tr></thead>
+            <tbody>
+              <?php foreach ($pendingRequests as $pr): ?>
+                <tr>
+                  <td>#<?= (int) $pr['request_id'] ?></td>
+                  <td class="fw-semibold"><?= e((string) $pr['business_name']) ?> <span class="text-muted">(Bal: <?= money($pr['pending_balance']) ?>)</span></td>
+                  <td class="fw-bold text-success"><?= money($pr['amount_npr']) ?></td>
+                  <td><?= e(str_replace('_', ' ', strtoupper((string) $pr['medium']))) ?></td>
+                  <td><span class="badge bg-warning text-dark"><?= e(ucfirst((string) $pr['status'])) ?></span></td>
+                  <td class="text-end">
+                    <a href="settlement-new.php?vendor_id=<?= (int) $pr['vendor_id'] ?>&amount=<?= urlencode((string) $pr['amount_npr']) ?>" class="btn btn-sm btn-trunk rounded-pill py-0 px-2">Pay Now</a>
+                    <form method="post" action="settlements.php" class="d-inline">
+                      <?= csrf_field() ?>
+                      <input type="hidden" name="request_id" value="<?= (int) $pr['request_id'] ?>">
+                      <button type="submit" name="action" value="mark_paid_req" class="btn btn-sm btn-outline-success rounded-pill py-0 px-2">Mark Paid</button>
+                      <button type="submit" name="action" value="reject_req" class="btn btn-sm btn-outline-danger rounded-pill py-0 px-2">Reject</button>
+                    </form>
+                  </td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
       </div>
     <?php endif; ?>
 

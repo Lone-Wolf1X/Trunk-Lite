@@ -159,16 +159,22 @@ function render_dynamic_order_action_panel(
       <p class="small text-muted mb-3"><?= e($cardHint) ?></p>
 
       <?php if ($needsPayVerify): ?>
-        <div class="d-flex flex-wrap gap-2">
-          <form method="post" action="<?= e($formAction) ?>" class="m-0">
-            <?= csrf_field() ?>
-            <input type="hidden" name="action" value="confirm_payment_direct">
-            <input type="hidden" name="order_id" value="<?= $oid ?>">
-            <button type="submit" class="btn btn-outline-success btn-sm rounded-pill">
-              <i class="bi bi-shield-check me-1"></i>Confirm Payment &amp; Order Directly
-            </button>
-          </form>
-        </div>
+        <?php if ($payStatus === 'under_verification'): ?>
+          <div class="small fw-semibold text-primary">
+            <i class="bi bi-arrow-left-circle me-1"></i>Inspect the payment screenshot on the left and click <strong>Verify Payment</strong> or <strong>Verify &amp; Confirm Order</strong>.
+          </div>
+        <?php else: ?>
+          <div class="d-flex flex-wrap gap-2">
+            <form method="post" action="<?= e($formAction) ?>" class="m-0" onsubmit="return confirm('No payment proof uploaded yet. Confirm payment &amp; order anyway?');">
+              <?= csrf_field() ?>
+              <input type="hidden" name="action" value="confirm_payment_direct">
+              <input type="hidden" name="order_id" value="<?= $oid ?>">
+              <button type="submit" class="btn btn-outline-success btn-sm rounded-pill">
+                <i class="bi bi-shield-check me-1"></i>Confirm Payment &amp; Order Directly
+              </button>
+            </form>
+          </div>
+        <?php endif; ?>
       <?php else: ?>
         <form method="post" action="<?= e($formAction) ?>" class="d-grid gap-2">
           <?= csrf_field() ?>

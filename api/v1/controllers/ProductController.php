@@ -68,6 +68,13 @@ class ProductController
         $formatted['description'] = $product['description'] ?? '';
         $formatted['vendor_id'] = isset($product['vendor_id']) ? (int)$product['vendor_id'] : null;
         $formatted['vendor_name'] = $product['vendor_name'] ?? 'TRUNK Official';
+        $formatted['vendor_logo'] = null;
+        if (!empty($formatted['vendor_id'])) {
+            $vLogoStmt = $this->pdo->prepare("SELECT COALESCE(NULLIF(logo_webp, ''), logo_url) FROM vendors WHERE vendor_id = ? LIMIT 1");
+            $vLogoStmt->execute([$formatted['vendor_id']]);
+            $vLogoPath = $vLogoStmt->fetchColumn();
+            $formatted['vendor_logo'] = $vLogoPath ? image_full_url((string)$vLogoPath) : null;
+        }
 
         $revStmt = $this->pdo->prepare(
             "SELECT review_id AS id, customer_name, rating, title, review, images_json, is_verified_purchase, created_at
@@ -175,10 +182,12 @@ class ProductController
             json_error('Product not found.', 404);
         }
 
-        $data = get_json_input();
+        $isMultipart = !empty($_POST) || !empty($_FILES);
+        $data = $isMultipart ? $_POST : get_json_input();
         $rating = $data['rating'] ?? null;
         $title = trim((string)($data['title'] ?? ''));
         $review = trim((string)($data['review'] ?? ''));
+        $orderId = !empty($data['order_id']) ? (int)$data['order_id'] : null;
 
         $errors = [];
         if (!is_numeric($rating) || (int)$rating < 1 || (int)$rating > 5) {
@@ -195,27 +204,37 @@ class ProductController
         $custStmt->execute([$customerId]);
         $cust = $custStmt->fetch(PDO::FETCH_ASSOC) ?: ['full_name' => 'Customer', 'email' => null];
 
-        $this->pdo->prepare(
-            "INSERT INTO product_reviews (product_id, customer_name, customer_email, rating, title, review, status)
-             VALUES (?, ?, ?, ?, ?, ?, 'pending')"
-        )->execute([
-            $productId,
-            $cust['full_name'],
-            $cust['email'],
-            (int)$rating,
-            $title !== '' ? $title : null,
-            $review,
-        ]);
+        require_once __DIR__ . '/../../../includes/review_helpers.php';
+        $rawFiles = $_FILES['images'] ?? $_FILES['review_images'] ?? [];
+        $res = save_product_review($this->pdo, [
+            'product_id'     => $productId,
+            'customer_id'    => $customerId,
+            'order_id'       => $orderId,
+            'customer_name'  => (string)($cust['full_name'] ?? 'Customer'),
+            'customer_email' => (string)($cust['email'] ?? ''),
+            'rating'         => (int)$rating,
+            'title'          => $title,
+            'review'         => $review,
+        ], is_array($rawFiles) ? $rawFiles : []);
 
-        $this->pdo->prepare(
-            "INSERT INTO notifications (role, type, title, body, link)
-             VALUES ('admin', 'review_pending', 'New review pending', ?, '/admin/reviews.php')"
-        )->execute(['New ' . (int)$rating . '-star review on ' . $prod['name']]);
-        send_fcm_to_role($this->pdo, 'admin', 'New Review Pending', "{$prod['name']} — {$rating} stars", [
-            'type' => 'review_pending',
-            'link' => '/admin/reviews',
-        ]);
+        if (empty($res['ok'])) {
+            json_error((string)($res['message'] ?? 'Could not submit review.'), 422);
+        }
 
-        json_success('Review submitted for approval.', [], 201);
+        $isApproved = !empty($res['approved']);
+        send_fcm_to_role(
+            $this->pdo,
+            'admin',
+            $isApproved ? 'New Verified Review' : 'New Review Pending',
+            "{$prod['name']} — {$rating} stars",
+            [
+                'type' => $isApproved ? 'review_submitted' : 'review_pending',
+                'link' => '/admin/reviews',
+            ]
+        );
+
+        json_success((string)($res['message'] ?? 'Review submitted.'), [
+            'approved' => $isApproved,
+        ], 201);
     }
 }

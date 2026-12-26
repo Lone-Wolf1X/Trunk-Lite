@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/../config/helpers.php';
+header('X-Robots-Tag: noindex, nofollow');
 
 // Logout handler
 if (isset($_GET['logout'])) {
@@ -12,11 +13,37 @@ if (isset($_GET['logout'])) {
     session_destroy();
     session_start();
     flash('success', 'Logged out successfully.');
+    redirect('../index.php');
+}
+
+$expectedGate = (string) (getenv('ADMIN_GATE_KEY') ?: setting('admin_gate_key', 'trk_adm_9f4k2x8m'));
+if (isset($_GET['gate']) && hash_equals($expectedGate, (string) $_GET['gate'])) {
+    $_SESSION['admin_gate_ok'] = true;
     redirect('login.php');
 }
 
 if (is_admin()) {
     redirect('orders.php');
+}
+
+if (empty($_SESSION['admin_gate_ok'])) {
+    http_response_code(404);
+    $pageTitle = '404 Not Found — TRUNK';
+    require __DIR__ . '/../includes/header.php';
+    ?>
+    <section class="py-5">
+      <div class="container-fluid px-3 text-center py-5" style="max-width:460px;">
+        <div class="bg-white border rounded-4 p-5 shadow-sm">
+          <div class="fs-1 fw-bold text-muted mb-2">404</div>
+          <h1 class="h5 fw-bold mb-2">Page Not Found</h1>
+          <p class="small text-muted mb-4">The page you are looking for does not exist.</p>
+          <a href="../index.php" class="btn btn-trunk rounded-pill px-4"><i class="bi bi-arrow-left me-1"></i>Back to Homepage</a>
+        </div>
+      </div>
+    </section>
+    <?php
+    require __DIR__ . '/../includes/footer.php';
+    exit;
 }
 
 // Lightweight IP-based rate limiter: max 5 failed attempts per 15 minutes

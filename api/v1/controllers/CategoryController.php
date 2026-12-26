@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__, 3) . '/includes/product_helpers.php';
 require_once dirname(__DIR__, 3) . '/includes/campaign_helpers.php';
+require_once dirname(__DIR__, 3) . '/includes/cache_helper.php';
 
 class CategoryController
 {
@@ -18,17 +19,19 @@ class CategoryController
         $withChildren = ($_GET['with_children'] ?? '1') !== '0';
         $featuredOnly = isset($_GET['featured']) && $_GET['featured'] !== '' && $_GET['featured'] !== '0';
 
-        $stmt = $this->pdo->query(
-            "SELECT c.*,
-                    (SELECT COUNT(*) FROM products p
-                     WHERE p.category_id = c.category_id
-                       AND p.is_active = 1
-                       AND p.approval_status = 'approved') AS product_count
-             FROM categories c
-             WHERE c.is_active = 1
-             ORDER BY c.sort_order ASC, c.name ASC"
-        );
-        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $rows = cache_remember('api_active_categories_v1', 120, function (): array {
+            $stmt = $this->pdo->query(
+                "SELECT c.*,
+                        (SELECT COUNT(*) FROM products p
+                         WHERE p.category_id = c.category_id
+                           AND p.is_active = 1
+                           AND p.approval_status = 'approved') AS product_count
+                 FROM categories c
+                 WHERE c.is_active = 1
+                 ORDER BY c.sort_order ASC, c.name ASC"
+            );
+            return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        });
 
         $byId = [];
         foreach ($rows as $row) {

@@ -178,9 +178,11 @@ $seasonalEffect = $seasonalEffect ?? null;
 <?php endif; ?>
 
 <?php
-if (!$isAdminArea && function_exists('current_guest_id')) {
-    $rvCid = current_guest_id();
-    if ($rvCid !== null) {
+$curPageScript = basename((string) ($_SERVER['SCRIPT_NAME'] ?? ''));
+$isSellerScript = strpos((string) ($_SERVER['SCRIPT_NAME'] ?? ''), '/seller/') !== false;
+if (!$isAdminArea && !$isSellerScript && !empty($_SESSION['customer_id']) && in_array($curPageScript, ['customer-account.php', 'track.php'], true)) {
+    $rvCid = (int) $_SESSION['customer_id'];
+    if ($rvCid > 0) {
         require_once __DIR__ . '/review_helpers.php';
         $pendingDeliveredReviews = get_pending_delivered_review_items(db(), $rvCid, 6);
         if ($pendingDeliveredReviews):
@@ -408,5 +410,64 @@ if (!$isAdminArea && function_exists('current_guest_id')) {
     }
 }
 ?>
+<!-- Global Web Loader & Anti-Double-Click Protection -->
+<div id="trunkTopBar" style="position:fixed;top:0;left:0;height:3px;width:0;background:linear-gradient(90deg,#0F766E,#10B981);z-index:99999;transition:width .25s ease;display:none;"></div>
+<div id="trunkGlobalLoader" style="position:fixed;inset:0;background:rgba(15,61,94,0.28);backdrop-filter:blur(2px);z-index:99998;display:none;align-items:center;justify-content:center;">
+  <div class="bg-white rounded-4 px-4 py-3 shadow-lg d-flex align-items-center gap-3 border">
+    <div class="spinner-border text-success" role="status" style="width:1.6rem;height:1.6rem;">
+      <span class="visually-hidden">Loading...</span>
+    </div>
+    <div class="small fw-semibold text-dark" id="trunkLoaderText">Processing, please wait...</div>
+  </div>
+</div>
+<script>
+(function(){
+  var overlay = document.getElementById('trunkGlobalLoader');
+  var topBar = document.getElementById('trunkTopBar');
+  var txt = document.getElementById('trunkLoaderText');
+
+  function showOverlay(msg) {
+    if (txt && msg) txt.textContent = msg;
+    if (overlay) overlay.style.display = 'flex';
+  }
+  function showTopBar() {
+    if (!topBar) return;
+    topBar.style.display = 'block';
+    topBar.style.width = '35%';
+    setTimeout(function(){ if (topBar.style.display === 'block') topBar.style.width = '78%'; }, 250);
+  }
+
+  document.addEventListener('submit', function(e) {
+    var form = e.target;
+    if (!form || form.hasAttribute('data-no-loader')) return;
+    if (form.id === 'trunkReviewSubmitForm') return;
+    if (e.defaultPrevented) return;
+    var btns = form.querySelectorAll('button[type="submit"], input[type="submit"]');
+    btns.forEach(function(b) {
+      b.dataset.origDisabled = b.disabled ? '1' : '0';
+      setTimeout(function(){ b.disabled = true; }, 10);
+    });
+    showOverlay('Processing, please wait...');
+  });
+
+  document.addEventListener('click', function(e) {
+    var a = e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    var href = a.getAttribute('href') || '';
+    if (!href || href.charAt(0) === '#' || href.indexOf('javascript:') === 0) return;
+    if (a.target === '_blank' || a.hasAttribute('download') || a.hasAttribute('data-bs-toggle')) return;
+    showTopBar();
+  });
+
+  window.addEventListener('pageshow', function() {
+    if (overlay) overlay.style.display = 'none';
+    if (topBar) { topBar.style.display = 'none'; topBar.style.width = '0'; }
+    document.querySelectorAll('button[data-orig-disabled="0"], input[data-orig-disabled="0"]').forEach(function(b) {
+      b.disabled = false;
+    });
+  });
+})();
+</script>
 </body>
 </html>

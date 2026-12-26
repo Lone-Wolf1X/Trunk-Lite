@@ -14,6 +14,8 @@ class OrderRepository {
     required String paymentMode,
     String? notes,
     bool saveAddress = false,
+    String? voucherCode,
+    int redeemPoints = 0,
   }) async {
     final res = await _client.post(
       ApiEndpoints.orderCreate,
@@ -23,6 +25,8 @@ class OrderRepository {
         'payment_mode': paymentMode,
         if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
         'save_address': saveAddress,
+        if (voucherCode != null && voucherCode.trim().isNotEmpty) 'voucher_code': voucherCode.trim(),
+        if (redeemPoints > 0) 'redeem_points': redeemPoints,
       },
     );
     final data = res.data as Map<String, dynamic>;
@@ -58,10 +62,43 @@ class OrderRepository {
     if (orderMap['payments'] == null && data['payments'] != null) {
       orderMap['payments'] = data['payments'];
     }
+    if (orderMap['return_request'] == null && data['return_request'] != null) {
+      orderMap['return_request'] = data['return_request'];
+    }
+    if (orderMap['return_eligible'] == null && data['return_eligible'] != null) {
+      orderMap['return_eligible'] = data['return_eligible'];
+    }
     return Order.fromJson(
       orderMap,
       data['items'] as List<dynamic>?,
     );
+  }
+
+  Future<Map<String, dynamic>> getOrderInvoice(int orderId) async {
+    final res = await _client.get(ApiEndpoints.orderInvoice(orderId));
+    final root = res.data as Map<String, dynamic>;
+    return (root['data'] as Map<String, dynamic>?) ?? root;
+  }
+
+  Future<OrderReturnRequest?> requestReturn({
+    required int orderId,
+    required String reason,
+    String? details,
+  }) async {
+    final res = await _client.post(
+      ApiEndpoints.orderReturn(orderId),
+      data: {
+        'reason': reason,
+        if (details != null && details.trim().isNotEmpty) 'details': details.trim(),
+      },
+    );
+    final root = res.data as Map<String, dynamic>;
+    final data = (root['data'] as Map<String, dynamic>?) ?? root;
+    final ret = data['return_request'];
+    if (ret is Map<String, dynamic>) {
+      return OrderReturnRequest.fromJson(ret);
+    }
+    return null;
   }
 
   Future<Map<String, dynamic>> uploadOrderProof({

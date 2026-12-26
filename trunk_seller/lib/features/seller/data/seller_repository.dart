@@ -258,6 +258,12 @@ class SellerRepository {
     return list.whereType<Map<String, dynamic>>().map(SellerOrder.fromJson).toList();
   }
 
+  Future<Map<String, dynamic>> getOrderInvoice(int orderId) async {
+    final res = await _client.get(ApiEndpoints.sellerOrderInvoice(orderId));
+    final root = res.data as Map<String, dynamic>;
+    return (root['data'] as Map<String, dynamic>?) ?? root;
+  }
+
   Future<void> updateOrderStatus(
     int orderId, {
     required String status,

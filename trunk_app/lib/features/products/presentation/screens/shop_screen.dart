@@ -13,8 +13,9 @@ import '../widgets/product_filter_sheet.dart';
 
 class ShopScreen extends StatefulWidget {
   final String? initialCategory;
+  final String? initialQuery;
 
-  const ShopScreen({super.key, this.initialCategory});
+  const ShopScreen({super.key, this.initialCategory, this.initialQuery});
 
   @override
   State<ShopScreen> createState() => _ShopScreenState();
@@ -28,11 +29,17 @@ class _ShopScreenState extends State<ShopScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialQuery != null && widget.initialQuery!.isNotEmpty) {
+      _searchCtrl.text = widget.initialQuery!;
+    }
     _scrollCtrl.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       context.read<ProductsProvider>().loadProducts(
-            filter: ProductsFilter(category: widget.initialCategory),
+            filter: ProductsFilter(
+              category: widget.initialCategory,
+              q: widget.initialQuery,
+            ),
           );
     });
   }
@@ -248,7 +255,7 @@ class _ShopScreenState extends State<ShopScreen> {
                             sliver: SliverGrid(
                               gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                                 maxCrossAxisExtent: 220,
-                                childAspectRatio: 0.65,
+                                mainAxisExtent: 298,
                                 crossAxisSpacing: 12,
                                 mainAxisSpacing: 12,
                               ),

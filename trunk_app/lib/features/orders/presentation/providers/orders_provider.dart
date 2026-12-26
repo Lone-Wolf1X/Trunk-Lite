@@ -79,6 +79,8 @@ class OrdersProvider extends ChangeNotifier {
     required String paymentMode,
     String? notes,
     bool saveAddress = false,
+    String? voucherCode,
+    int redeemPoints = 0,
   }) async {
     _isPlacingOrder = true;
     notifyListeners();
@@ -89,6 +91,8 @@ class OrdersProvider extends ChangeNotifier {
         paymentMode: paymentMode,
         notes: notes,
         saveAddress: saveAddress,
+        voucherCode: voucherCode,
+        redeemPoints: redeemPoints,
       );
       _isPlacingOrder = false;
       notifyListeners();

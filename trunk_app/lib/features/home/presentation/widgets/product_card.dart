@@ -135,6 +135,7 @@ class ProductCard extends StatelessWidget {
                       style: const TextStyle(
                         fontSize: AppSizes.fontSm,
                         fontWeight: FontWeight.w600,
+                        height: 1.22,
                       ),
                     ),
                     const SizedBox(height: 4),

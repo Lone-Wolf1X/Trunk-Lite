@@ -10,7 +10,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $product && ($_POST['action'] ?? ''
     verify_csrf();
     $res = save_product_review(db(), [
         'product_id'     => (int) $product['product_id'],
-        'customer_id'    => current_guest_id(),
+        'customer_id'    => !empty($_SESSION['customer_id']) ? (int) $_SESSION['customer_id'] : current_guest_id(),
         'customer_name'  => (string) ($_POST['customer_name'] ?? ''),
         'customer_email' => (string) ($_POST['customer_email'] ?? ''),
         'rating'         => (int) ($_POST['rating'] ?? 5),
@@ -197,7 +197,20 @@ $taxLabel = $taxRate > 0 ? '13% VAT Included' : 'PAN Bill (0% VAT)';
 
           <div class="mb-3 d-flex flex-wrap align-items-center gap-3 small">
             <?= payment_badge_html((string) $product['payment_mode']) ?>
-            <span class="text-muted"><i class="bi bi-shop me-1"></i>Sold by: <strong><?= e($product['vendor_name'] ?? 'TRUNK Official') ?></strong></span>
+            <?php $sellerVid = (int) ($product['vendor_id'] ?? 0); ?>
+            <?php if ($sellerVid > 0): ?>
+              <a href="store.php?id=<?= $sellerVid ?>" class="text-decoration-none d-inline-flex align-items-center gap-1 px-2 py-1 rounded-pill border bg-light text-dark">
+                <i class="bi bi-shop text-success"></i>
+                <strong><?= e($product['vendor_name'] ?? 'TRUNK Official') ?></strong>
+                <i class="bi bi-patch-check-fill text-success" title="Verified Seller"></i>
+                <span class="text-success fw-semibold ms-1">Visit Store</span>
+              </a>
+              <a href="store.php?id=<?= $sellerVid ?>#chat-box" class="text-decoration-none btn btn-sm btn-outline-success rounded-pill py-0 px-2">
+                <i class="bi bi-chat-dots me-1"></i>Chat Seller
+              </a>
+            <?php else: ?>
+              <span class="text-muted"><i class="bi bi-shop me-1"></i>Sold by: <strong><?= e($product['vendor_name'] ?? 'TRUNK Official') ?></strong></span>
+            <?php endif; ?>
             <?php if ($stock > 0): ?>
               <span class="text-success fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>In Stock (<?= $stock ?>)</span>
               <?php if ($stock <= 5): ?><span class="badge bg-warning text-dark">Only <?= $stock ?> left!</span><?php endif; ?>
@@ -357,33 +370,49 @@ $taxLabel = $taxRate > 0 ? '13% VAT Included' : 'PAN Bill (0% VAT)';
           </div>
         </div>
 
-        <form method="post" action="product.php?slug=<?= urlencode($slug) ?>" enctype="multipart/form-data" class="bg-white border rounded-4 p-4 shadow-sm">
-          <?= csrf_field() ?>
-          <input type="hidden" name="action" value="submit_review">
-          <input type="hidden" name="rating" id="rvRatingInput" value="5">
-          <h2 class="h5 fw-bold mb-2">Write a Review</h2>
-          <div class="mb-2">
-            <label class="form-label small fw-semibold d-block mb-1">Your Rating *</label>
-            <div id="rvStarPicker" class="d-flex align-items-center gap-1">
-              <?php for ($i = 1; $i <= 5; $i++): ?>
-                <button type="button" class="pd-star-btn active" data-val="<?= $i ?>" aria-label="<?= $i ?> stars">&#9733;</button>
-              <?php endfor; ?>
-              <span class="small text-muted ms-2" id="rvRatingLabel">5 / 5 Excellent</span>
+        <?php
+          $loggedCustId = !empty($_SESSION['customer_id']) ? (int) $_SESSION['customer_id'] : 0;
+          $canReviewDelivered = $loggedCustId > 0 && find_delivered_order_for_review(db(), $loggedCustId, $pid) !== null;
+        ?>
+        <?php if ($canReviewDelivered): ?>
+          <form method="post" action="product.php?slug=<?= urlencode($slug) ?>" enctype="multipart/form-data" class="bg-white border rounded-4 p-4 shadow-sm">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="submit_review">
+            <input type="hidden" name="rating" id="rvRatingInput" value="5">
+            <h2 class="h5 fw-bold mb-2">Write a Review</h2>
+            <div class="mb-2">
+              <label class="form-label small fw-semibold d-block mb-1">Your Rating *</label>
+              <div id="rvStarPicker" class="d-flex align-items-center gap-1">
+                <?php for ($i = 1; $i <= 5; $i++): ?>
+                  <button type="button" class="pd-star-btn active" data-val="<?= $i ?>" aria-label="<?= $i ?> stars">&#9733;</button>
+                <?php endfor; ?>
+                <span class="small text-muted ms-2" id="rvRatingLabel">5 / 5 Excellent</span>
+              </div>
             </div>
+            <div class="row g-2 mb-2">
+              <div class="col-6"><input type="text" name="customer_name" value="<?= e($prefillName) ?>" placeholder="Your Name *" class="form-control form-control-sm rounded-3" required></div>
+              <div class="col-6"><input type="email" name="customer_email" value="<?= e($prefillEmail) ?>" placeholder="Email (optional)" class="form-control form-control-sm rounded-3"></div>
+            </div>
+            <div class="mb-2"><input type="text" name="title" placeholder="Review Headline (optional)" class="form-control form-control-sm rounded-3"></div>
+            <div class="mb-2"><textarea name="review" rows="3" placeholder="Share how the quality, size, or delivery was..." class="form-control form-control-sm rounded-3" required></textarea></div>
+            <div class="mb-3">
+              <label class="form-label small fw-semibold mb-1"><i class="bi bi-camera me-1"></i>Add Product Photos (optional, max 4)</label>
+              <input type="file" name="review_images[]" id="rvPhotoInput" accept="image/jpeg,image/png,image/webp" multiple class="form-control form-control-sm rounded-3">
+              <div id="rvPhotoPreview" class="d-flex flex-wrap gap-2 mt-2"></div>
+            </div>
+            <button type="submit" class="btn btn-trunk btn-sm w-100">Submit Review</button>
+          </form>
+        <?php else: ?>
+          <div class="bg-white border rounded-4 p-4 shadow-sm small text-muted">
+            <div class="fw-bold text-dark mb-1"><i class="bi bi-patch-check text-success me-1"></i>Verified Buyer Reviews Only</div>
+            Only customers who have received a <strong>delivered order</strong> for this product can write a review.
+            <?php if ($loggedCustId === 0): ?>
+              <div class="mt-2"><a href="customer-login.php" class="fw-semibold text-decoration-none" style="color:var(--trunk-emerald);">Login to your account &rarr;</a></div>
+            <?php else: ?>
+              <div class="mt-2"><a href="customer-account.php" class="fw-semibold text-decoration-none" style="color:var(--trunk-emerald);">View my delivered orders &rarr;</a></div>
+            <?php endif; ?>
           </div>
-          <div class="row g-2 mb-2">
-            <div class="col-6"><input type="text" name="customer_name" value="<?= e($prefillName) ?>" placeholder="Your Name *" class="form-control form-control-sm rounded-3" required></div>
-            <div class="col-6"><input type="email" name="customer_email" value="<?= e($prefillEmail) ?>" placeholder="Email (optional)" class="form-control form-control-sm rounded-3"></div>
-          </div>
-          <div class="mb-2"><input type="text" name="title" placeholder="Review Headline (optional)" class="form-control form-control-sm rounded-3"></div>
-          <div class="mb-2"><textarea name="review" rows="3" placeholder="Share how the quality, size, or delivery was..." class="form-control form-control-sm rounded-3" required></textarea></div>
-          <div class="mb-3">
-            <label class="form-label small fw-semibold mb-1"><i class="bi bi-camera me-1"></i>Add Product Photos (optional, max 4)</label>
-            <input type="file" name="review_images[]" id="rvPhotoInput" accept="image/jpeg,image/png,image/webp" multiple class="form-control form-control-sm rounded-3">
-            <div id="rvPhotoPreview" class="d-flex flex-wrap gap-2 mt-2"></div>
-          </div>
-          <button type="submit" class="btn btn-trunk btn-sm w-100">Submit Review</button>
-        </form>
+        <?php endif; ?>
       </div>
 
       <div class="col-lg-7">

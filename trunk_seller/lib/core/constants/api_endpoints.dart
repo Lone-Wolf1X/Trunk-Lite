@@ -24,8 +24,9 @@ class ApiEndpoints {
     return 'https://nextgeninnovations.com.np/trunk';
   }
 
-  // Health
+  // Health & App Releases
   static const String health = '/health';
+  static const String appVersion = '/app/version';
 
   // Customer Auth
   static const String authRegister = '/auth/register';
@@ -102,6 +103,7 @@ class ApiEndpoints {
   static String sellerProductPriceHistory(int id) => '/seller/products/$id/price-history';
   static String sellerProductPrice(int id) => '/seller/products/$id/price';
   static const String sellerOrders = '/seller/orders';
+  static String sellerOrderInvoice(int id) => '/seller/orders/$id/invoice';
   static String sellerOrderStatus(int id) => '/seller/orders/$id/status';
   static String sellerOrderTracking(int id) => '/seller/orders/$id/tracking';
   static const String sellerEarnings = '/seller/earnings';
@@ -114,6 +116,8 @@ class ApiEndpoints {
   static const String sellerProfile = '/seller/profile';
   static const String sellerNotifications = '/seller/notifications';
   static String sellerNotificationRead(int id) => '/seller/notifications/$id/read';
+  static const String sellerChats = '/seller/chats';
+  static String sellerChatReply(int customerId) => '/seller/chats/$customerId';
   static const String notificationsDevice = '/notifications/device';
 
   // Admin

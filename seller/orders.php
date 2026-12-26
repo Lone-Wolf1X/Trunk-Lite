@@ -3,14 +3,20 @@ declare(strict_types=1);
 require_once __DIR__ . '/../config/helpers.php';
 require_once __DIR__ . '/../includes/product_helpers.php';
 require_once __DIR__ . '/../includes/order_flow_helper.php';
+require_once __DIR__ . '/../includes/delivery_helpers.php';
 require_seller();
 
 $pdo = db();
 $vid = (int) $_SESSION['vendor_id'];
 $sellerUserId = (int) ($_SESSION['vendor_user_id'] ?? $vid);
+$delegationEnabled = is_seller_order_delegation_enabled();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
+    if (!$delegationEnabled) {
+        flash('error', 'Order processing is currently managed by TRUNK Admin. Seller order actions are disabled.');
+        redirect('orders.php');
+    }
     $orderId = (int) ($_POST['order_id'] ?? 0);
     $newStatus = (string) ($_POST['order_status'] ?? '');
     $courier = trim((string) ($_POST['courier_name'] ?? ''));
@@ -23,10 +29,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect('orders.php');
     }
 
-    $chk = $pdo->prepare('SELECT o.order_id FROM orders o JOIN order_items oi ON o.order_id = oi.order_id WHERE o.order_id = ? AND oi.vendor_id = ? LIMIT 1');
+    $chk = $pdo->prepare('SELECT o.order_id, o.payment_mode, o.payment_status FROM orders o JOIN order_items oi ON o.order_id = oi.order_id WHERE o.order_id = ? AND oi.vendor_id = ? LIMIT 1');
     $chk->execute([$orderId, $vid]);
-    if (!$chk->fetch()) {
+    $ordRow = $chk->fetch(PDO::FETCH_ASSOC);
+    if (!$ordRow) {
         flash('error', 'Order not found.');
+        redirect('orders.php');
+    }
+    if (($ordRow['payment_mode'] ?? '') !== 'cod' && ($ordRow['payment_status'] ?? '') !== 'verified') {
+        flash('error', 'Payment must be verified by TRUNK Admin before confirming this order.');
         redirect('orders.php');
     }
 
@@ -75,7 +86,15 @@ require __DIR__ . '/../includes/header.php';
   <div class="container-fluid px-3 px-lg-4">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
       <h1 class="h3 fw-bold mb-0">My <span class="text-trunk-gradient">Orders</span></h1>
+      <span class="badge <?= $delegationEnabled ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary' ?> px-3 py-2">
+        <?= $delegationEnabled ? 'Seller Self-Processing Active' : 'Admin-Managed Orders (Read-Only)' ?>
+      </span>
     </div>
+    <?php if (!$delegationEnabled): ?>
+      <div class="alert alert-info rounded-4 small mb-3">
+        <i class="bi bi-info-circle me-1"></i>Order verification, confirmation, and dispatch are currently handled by <strong>TRUNK Admin</strong>. Once order delegation is enabled in the future, you will be able to confirm, pack, and dispatch directly here.
+      </div>
+    <?php endif; ?>
 
     <ul class="nav nav-pills gap-2 mb-4">
       <?php foreach ($tabs as $key => $label): ?>
@@ -99,6 +118,8 @@ require __DIR__ . '/../includes/header.php';
               <div>
                 <div class="d-flex align-items-center gap-2">
                   <a href="order-view.php?id=<?= $oid ?>" class="fw-bold fs-5 text-decoration-none" style="color:var(--trunk-blue);"><?= e($o['order_number']) ?></a>
+                  <a href="../invoice.php?order_id=<?= $oid ?>" target="_blank" rel="noopener" class="btn btn-outline-success btn-sm py-0 px-2 rounded-pill"><i class="bi bi-receipt me-1"></i>Invoice</a>
+                  <a href="../shipping-label.php?order_id=<?= $oid ?>" target="_blank" rel="noopener" class="btn btn-outline-dark btn-sm py-0 px-2 rounded-pill"><i class="bi bi-upc-scan me-1"></i>Label</a>
                   <a href="order-view.php?id=<?= $oid ?>" class="btn btn-outline-primary btn-sm py-0 px-2 rounded-pill">Manage Order &rarr;</a>
                 </div>
                 <div class="small text-muted mt-1"><?= e($o['ship_name']) ?> &middot; <?= e($o['ship_city']) ?>, <?= e($o['ship_address']) ?></div>

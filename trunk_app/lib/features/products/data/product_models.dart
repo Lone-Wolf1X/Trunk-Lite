@@ -105,7 +105,9 @@ class Product {
   final String? description;
   final String? gender;
   final String? paymentMode;
+  final int? vendorId;
   final String? vendorName;
+  final String? vendorLogo;
   final String pricingType;
   final List<PricingTier> pricingTiers;
 
@@ -136,7 +138,9 @@ class Product {
     this.description,
     this.gender,
     this.paymentMode,
+    this.vendorId,
     this.vendorName,
+    this.vendorLogo,
     this.pricingType = 'fixed',
     this.pricingTiers = const [],
   });
@@ -201,7 +205,9 @@ class Product {
       description: json['description'] as String?,
       gender: json['gender'] as String?,
       paymentMode: json['payment_mode'] as String?,
+      vendorId: (json['vendor_id'] as num?)?.toInt(),
       vendorName: json['vendor_name'] as String?,
+      vendorLogo: AppHelpers.imageUrl(json['vendor_logo'] as String?),
       pricingType: (json['pricing_type'] ?? 'fixed') as String,
       pricingTiers: ((json['pricing_tiers'] as List<dynamic>?) ?? const [])
           .whereType<Map<String, dynamic>>()

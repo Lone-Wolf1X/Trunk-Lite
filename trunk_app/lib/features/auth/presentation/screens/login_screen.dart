@@ -32,10 +32,13 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
     final auth = context.read<AuthProvider>();
     final ok = await auth.login(_identifierCtrl.text.trim(), _passwordCtrl.text);
     if (!mounted) return;
-    if (!ok) {
+    if (ok) {
+      context.go('/');
+    } else {
       AppHelpers.showSnackBar(
         context,
         auth.error ?? 'Invalid credentials.',
@@ -44,20 +47,46 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _googleSignIn() async {
+    FocusScope.of(context).unfocus();
+    final auth = context.read<AuthProvider>();
+    final ok = await auth.loginWithGoogle();
+    if (!mounted) return;
+    if (ok) {
+      context.go('/');
+    } else if (auth.error != null) {
+      AppHelpers.showSnackBar(context, auth.error!, isError: true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isLoading = context.watch<AuthProvider>().isLoading;
 
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(AppSizes.xl),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+      body: Stack(
+        children: [
+          Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color(0xFFE6F4ED),
+                  Color(0xFFF3FAF6),
+                  Color(0xFFEBF6F0),
+                ],
+              ),
+            ),
+            child: SafeArea(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(AppSizes.xl),
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
                   Center(
                     child: Image.asset(
                       'assets/images/trunk_logo.png',
@@ -129,10 +158,11 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: AppSizes.lg),
                   AppButton(
-                    label: 'Login as Seller',
+                    label: 'Continue with Google',
                     variant: AppButtonVariant.outline,
-                    icon: Icons.storefront_outlined,
-                    onPressed: () => context.push('/seller/login'),
+                    icon: Icons.g_mobiledata_rounded,
+                    isLoading: isLoading,
+                    onPressed: _googleSignIn,
                   ),
                   const SizedBox(height: AppSizes.md),
                   Row(
@@ -154,6 +184,53 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
         ),
+      ),
+    ),
+          if (isLoading)
+            Positioned.fill(
+              child: ColoredBox(
+                color: Colors.black.withOpacity(0.28),
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 22),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.12),
+                          blurRadius: 24,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
+                    ),
+                    child: const Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 34,
+                          height: 34,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 3,
+                            color: Color(0xFF0F766E),
+                          ),
+                        ),
+                        SizedBox(height: 14),
+                        Text(
+                          'Signing you in...',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

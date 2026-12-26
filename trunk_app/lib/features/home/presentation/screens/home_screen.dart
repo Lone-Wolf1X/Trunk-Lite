@@ -9,9 +9,9 @@ import '../../../../core/constants/app_sizes.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/services/app_update_service.dart';
 import '../../../../core/theme/theme_provider.dart';
+import '../../../../shared/widgets/curved_bottom_bar.dart';
 import '../../../../shared/widgets/empty_state.dart';
 import '../../../../shared/widgets/error_state.dart';
-import '../../../cart/presentation/providers/cart_provider.dart';
 import '../../../notifications/presentation/providers/notifications_provider.dart';
 import '../providers/home_provider.dart';
 import '../widgets/campaign_banner.dart';
@@ -62,26 +62,6 @@ class _HomeScreenState extends State<HomeScreen> {
     _connSub?.cancel();
     _updateTimer?.cancel();
     super.dispose();
-  }
-
-  void _onNavTap(int index) {
-    HapticFeedback.selectionClick();
-    switch (index) {
-      case 0:
-        break;
-      case 1:
-        context.push('/shop');
-        break;
-      case 2:
-        context.push('/cart');
-        break;
-      case 3:
-        context.push('/orders');
-        break;
-      case 4:
-        context.push('/profile');
-        break;
-    }
   }
 
   @override
@@ -179,7 +159,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 borderRadius: BorderRadius.circular(14),
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  context.push('/shop');
+                  context.push('/search');
                 },
                 child: Container(
                   height: 42,
@@ -388,7 +368,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     sliver: SliverGrid(
                       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                         maxCrossAxisExtent: 220,
-                        childAspectRatio: 0.64,
+                        mainAxisExtent: 298,
                         crossAxisSpacing: 12,
                         mainAxisSpacing: 12,
                       ),
@@ -404,54 +384,9 @@ class _HomeScreenState extends State<HomeScreen> {
             );
           },
         ),
-        bottomNavigationBar: Consumer<CartProvider>(
-          builder: (_, cart, __) {
-            final count = cart.itemCount;
-            return NavigationBar(
-              selectedIndex: 0,
-              height: 64,
-              backgroundColor: Colors.white,
-              surfaceTintColor: Colors.transparent,
-              indicatorColor: primary.withOpacity(0.12),
-              onDestinationSelected: _onNavTap,
-              destinations: [
-                NavigationDestination(
-                  icon: const Icon(Icons.home_outlined),
-                  selectedIcon: Icon(Icons.home_rounded, color: primary),
-                  label: 'Home',
-                ),
-                const NavigationDestination(
-                  icon: Icon(Icons.storefront_outlined),
-                  selectedIcon: Icon(Icons.storefront_rounded),
-                  label: 'Shop',
-                ),
-                NavigationDestination(
-                  icon: Badge(
-                    isLabelVisible: count > 0,
-                    label: Text('$count'),
-                    child: const Icon(Icons.shopping_bag_outlined),
-                  ),
-                  selectedIcon: Badge(
-                    isLabelVisible: count > 0,
-                    label: Text('$count'),
-                    child: const Icon(Icons.shopping_bag_rounded),
-                  ),
-                  label: 'Bag',
-                ),
-                const NavigationDestination(
-                  icon: Icon(Icons.receipt_long_outlined),
-                  selectedIcon: Icon(Icons.receipt_long_rounded),
-                  label: 'Orders',
-                ),
-                const NavigationDestination(
-                  icon: Icon(Icons.person_outline_rounded),
-                  selectedIcon: Icon(Icons.person_rounded),
-                  label: 'Profile',
-                ),
-              ],
-            );
-          },
-        ),
+        floatingActionButton: const TrunkCenterHomeFab(isHomeActive: true),
+        floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+        bottomNavigationBar: const TrunkCurvedBottomBar(currentIndex: 2),
       ),
     );
   }

@@ -7,7 +7,47 @@ require_once __DIR__ . '/../includes/email_templates.php';
 require_once __DIR__ . '/../includes/image_helper.php';
 
 $pdo = db();
+
+// Auto-cleanup incomplete seller onboarding drafts older than 24 hours
+try {
+    $expiredVids = $pdo->query(
+        "SELECT v.vendor_id
+         FROM vendors v
+         WHERE v.status = 'pending'
+           AND v.kyc_status = 'pending'
+           AND v.created_at < (NOW() - INTERVAL 24 HOUR)
+           AND (SELECT COUNT(DISTINCT s.step) FROM seller_onboarding_steps s WHERE s.vendor_id = v.vendor_id) < 6"
+    )->fetchAll(PDO::FETCH_COLUMN);
+    foreach ($expiredVids as $evid) {
+        $evid = (int) $evid;
+        if ($evid > 0) {
+            $pdo->prepare('DELETE FROM seller_onboarding_steps WHERE vendor_id = ?')->execute([$evid]);
+            $pdo->prepare('DELETE FROM seller_documents WHERE vendor_id = ?')->execute([$evid]);
+            $pdo->prepare('DELETE FROM vendor_categories WHERE vendor_id = ?')->execute([$evid]);
+            $pdo->prepare('DELETE FROM vendor_users WHERE vendor_id = ?')->execute([$evid]);
+            $pdo->prepare('DELETE FROM vendors WHERE vendor_id = ?')->execute([$evid]);
+        }
+    }
+} catch (Throwable $e) {
+}
+
 $vid = is_seller() ? (int) $_SESSION['vendor_id'] : 0;
+
+// If logged-in incomplete seller's 24h window expired, reset session and start fresh
+if ($vid > 0) {
+    $expChk = $pdo->prepare('SELECT status, kyc_status, created_at FROM vendors WHERE vendor_id = ? LIMIT 1');
+    $expChk->execute([$vid]);
+    $expRow = $expChk->fetch(PDO::FETCH_ASSOC);
+    $cntChk = $pdo->prepare('SELECT COUNT(DISTINCT step) FROM seller_onboarding_steps WHERE vendor_id = ?');
+    $cntChk->execute([$vid]);
+    $doneCnt = (int) $cntChk->fetchColumn();
+    if (!$expRow || ($expRow['status'] === 'pending' && $expRow['kyc_status'] === 'pending' && $doneCnt < 6 && strtotime((string) $expRow['created_at']) < (time() - 86400))) {
+        unset($_SESSION['vendor_id'], $_SESSION['vendor_user_id'], $_SESSION['vendor_name'], $_SESSION['seller_ua_hash'], $_SESSION['seller_last_activity']);
+        $vid = 0;
+        flash('error', 'Your 24-hour onboarding window expired and incomplete data was cleared. Please start again.');
+        redirect('onboarding.php');
+    }
+}
 
 // Determine current step (1..6)
 $requestedStep = (int) ($_GET['step'] ?? $_POST['step'] ?? 0);
@@ -673,6 +713,23 @@ require __DIR__ . '/../includes/header.php';
       <div class="small fw-bold text-uppercase" style="color:var(--trunk-emerald);letter-spacing:.12em;">Seller Onboarding Wizard</div>
       <h1 class="h2 fw-bold mb-1">Become a <span class="text-trunk-gradient">TRUNK Seller</span></h1>
       <p class="small text-muted mb-0">Complete all 6 steps below. Your shop logo, KYC documents, and bank details are verified under Nepal Law.</p>
+      <?php if ($vid > 0 && $vendor):
+        $createdTs = strtotime((string) ($vendor['created_at'] ?? 'now'));
+        $secsLeft = max(0, ($createdTs + 86400) - time());
+        $hrsLeft = (int) floor($secsLeft / 3600);
+        $minsLeft = (int) floor(($secsLeft % 3600) / 60);
+      ?>
+        <div class="alert alert-info border-0 rounded-4 d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 mb-0 small py-2 px-3">
+          <span>
+            <i class="bi bi-shield-check me-1"></i>
+            <strong>Onboarding ID: #<?= $vid ?></strong> &middot; Progress saved automatically.
+            You can resume via Seller Login anytime within 24 hours.
+          </span>
+          <span class="badge bg-primary rounded-pill">
+            <i class="bi bi-clock me-1"></i><?= $hrsLeft ?>h <?= $minsLeft ?>m left (24h limit)
+          </span>
+        </div>
+      <?php endif; ?>
     </div>
 
     <!-- Stepper -->
@@ -936,6 +993,14 @@ require __DIR__ . '/../includes/header.php';
             <div class="col-md-4">
               <label class="form-label small fw-semibold">PAN Card Doc * <?= !empty($sellerDocs['pan']) ? '<span class="text-success">(Uploaded)</span>' : '' ?></label>
               <input type="file" name="pan_doc" accept=".jpg,.jpeg,.png,.webp,.pdf" class="form-control rounded-3" <?= empty($sellerDocs['pan']) ? 'required' : '' ?>>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold">VAT No. (Optional — if Sole Proprietor is VAT Registered)</label>
+              <input type="text" name="vat_no" value="<?= e((string) ($vendor['vat_no'] ?? '')) ?>" placeholder="9-digit VAT No (optional)" class="form-control rounded-3">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold">VAT Certificate (Optional) <?= !empty($sellerDocs['vat']) ? '<span class="text-success">(Uploaded)</span>' : '' ?></label>
+              <input type="file" name="vat_cert_doc" accept=".jpg,.jpeg,.png,.webp,.pdf" class="form-control rounded-3">
             </div>
           <?php else: ?>
             <div class="col-md-4">

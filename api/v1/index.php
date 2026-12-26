@@ -17,6 +17,7 @@ if (!function_exists('str_ends_with')) {
     }
 }
 
+require_once dirname(__DIR__, 2) . '/includes/telemetry_helper.php';
 require_once __DIR__ . '/config/cors.php';
 require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/helpers/response.php';
@@ -29,6 +30,7 @@ require_once __DIR__ . '/helpers/fcm_helper.php';
 require_once __DIR__ . '/middleware/rate_limit.php';
 require_once __DIR__ . '/middleware/auth_middleware.php';
 
+$telemetryCtx = telemetry_init();
 api_handle_cors();
 
 $registerJsonExceptionHandler = static function (): void {
@@ -62,6 +64,7 @@ $pdo = api_db();
 $strictAuthRoutes = [
     '/auth/register',
     '/auth/login',
+    '/auth/google',
     '/auth/otp/send',
     '/auth/otp/verify',
     '/auth/set-password',
@@ -94,14 +97,33 @@ if (in_array($route, $strictAuthRoutes, true)) {
     api_rate_limit($pdo, $route, 120, 60);
 }
 
+register_shutdown_function(static function () use ($telemetryCtx, $route): void {
+    $ms = round((microtime(true) - (float) $telemetryCtx['start_time']) * 1000, 2);
+    telemetry_record_latency($route, $ms);
+    structured_log('info', 'api_request', [
+        'route'       => $route,
+        'status'      => http_response_code() ?: 200,
+        'duration_ms' => $ms,
+    ]);
+});
+
 if ($route === '/health' && $method === 'GET') {
-    json_success('Trunk Lite API v1 is running.', ['version' => '1.0.0', 'time' => date('c')]);
+    $stats = telemetry_latency_stats();
+    json_success('Trunk Lite API v1 is running.', [
+        'version'      => '1.0.0',
+        'time'         => date('c'),
+        'trace_id'     => $telemetryCtx['trace_id'],
+        'cache_driver' => trunk_redis_client() !== null ? 'redis' : 'file',
+        'argon2id'     => defined('PASSWORD_ARGON2ID'),
+        'latency'      => $stats,
+    ]);
 }
 
 $routes = [
     // Auth
     'POST /auth/register'       => [__DIR__ . '/controllers/AuthController.php', 'AuthController', 'register'],
     'POST /auth/login'          => [__DIR__ . '/controllers/AuthController.php', 'AuthController', 'login'],
+    'POST /auth/google'         => [__DIR__ . '/controllers/AuthController.php', 'AuthController', 'googleLogin'],
     'POST /auth/otp/send'       => [__DIR__ . '/controllers/AuthController.php', 'AuthController', 'sendOtp'],
     'POST /auth/otp/verify'     => [__DIR__ . '/controllers/AuthController.php', 'AuthController', 'verifyOtp'],
     'POST /auth/set-password'   => [__DIR__ . '/controllers/AuthController.php', 'AuthController', 'setPassword'],
@@ -123,6 +145,10 @@ $routes = [
     'GET /categories'           => [__DIR__ . '/controllers/CategoryController.php', 'CategoryController', 'index'],
     'GET /campaigns'            => [__DIR__ . '/controllers/CampaignController.php', 'CampaignController', 'index'],
     'GET /payment-methods'      => [__DIR__ . '/controllers/OrderController.php', 'OrderController', 'paymentMethods'],
+    'GET /vouchers'             => [__DIR__ . '/controllers/VoucherLoyaltyController.php', 'VoucherLoyaltyController', 'vouchers'],
+    'GET /loyalty'              => [__DIR__ . '/controllers/VoucherLoyaltyController.php', 'VoucherLoyaltyController', 'loyalty'],
+    'POST /loyalty/checkin'     => [__DIR__ . '/controllers/VoucherLoyaltyController.php', 'VoucherLoyaltyController', 'checkin'],
+    'POST /loyalty/spin'        => [__DIR__ . '/controllers/VoucherLoyaltyController.php', 'VoucherLoyaltyController', 'spin'],
 
     // Cart, Orders, Customer, Wishlist
     'GET /cart'                 => [__DIR__ . '/controllers/CartController.php', 'CartController', 'index'],
@@ -227,11 +253,35 @@ if ($method === 'GET' && preg_match('#^/campaigns/([^/]+)$#', $route, $m)) {
 if ($method === 'DELETE' && preg_match('#^/cart/remove/(\d+)$#', $route, $m)) {
     $dispatch(__DIR__ . '/controllers/CartController.php', 'CartController', 'remove', [(int)$m[1]]);
 }
+if ($method === 'GET' && preg_match('#^/sellers/(\d+)$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/StoreController.php', 'StoreController', 'show', [(int)$m[1]]);
+}
+if ($method === 'GET' && preg_match('#^/sellers/(\d+)/chat$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/StoreController.php', 'StoreController', 'chatHistory', [(int)$m[1]]);
+}
+if ($method === 'POST' && preg_match('#^/sellers/(\d+)/chat$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/StoreController.php', 'StoreController', 'sendMessage', [(int)$m[1]]);
+}
+if ($method === 'GET' && $route === '/seller/chats') {
+    $dispatch(__DIR__ . '/controllers/SellerController.php', 'SellerController', 'chats');
+}
+if ($method === 'POST' && preg_match('#^/seller/chats/(\d+)$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/SellerController.php', 'SellerController', 'replyChat', [(int)$m[1]]);
+}
+if ($method === 'POST' && preg_match('#^/vouchers/(\d+)/collect$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/VoucherLoyaltyController.php', 'VoucherLoyaltyController', 'collectVoucher', [(int)$m[1]]);
+}
 if ($method === 'POST' && preg_match('#^/orders/(\d+)/proof$#', $route, $m)) {
     $dispatch(__DIR__ . '/controllers/OrderController.php', 'OrderController', 'uploadProof', [(int)$m[1]]);
 }
 if ($method === 'POST' && preg_match('#^/orders/(\d+)/cancel$#', $route, $m)) {
     $dispatch(__DIR__ . '/controllers/OrderController.php', 'OrderController', 'cancel', [(int)$m[1]]);
+}
+if ($method === 'POST' && preg_match('#^/orders/(\d+)/return$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/OrderController.php', 'OrderController', 'requestReturn', [(int)$m[1]]);
+}
+if ($method === 'GET' && preg_match('#^/orders/(\d+)/invoice$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/OrderController.php', 'OrderController', 'invoice', [(int)$m[1]]);
 }
 if ($method === 'GET' && preg_match('#^/orders/(\d+)$#', $route, $m)) {
     $dispatch(__DIR__ . '/controllers/OrderController.php', 'OrderController', 'show', [(int)$m[1]]);
@@ -291,6 +341,9 @@ if (preg_match('#^/seller/products/(\d+)$#', $route, $m)) {
         $dispatch(__DIR__ . '/controllers/SellerController.php', 'SellerController', 'deleteProduct', [(int)$m[1]]);
     }
     json_error('Method not allowed.', 405);
+}
+if ($method === 'GET' && preg_match('#^/seller/orders/(\d+)/invoice$#', $route, $m)) {
+    $dispatch(__DIR__ . '/controllers/SellerController.php', 'SellerController', 'orderInvoice', [(int)$m[1]]);
 }
 if ($method === 'GET' && preg_match('#^/seller/orders/(\d+)$#', $route, $m)) {
     $dispatch(__DIR__ . '/controllers/SellerController.php', 'SellerController', 'showOrder', [(int)$m[1]]);

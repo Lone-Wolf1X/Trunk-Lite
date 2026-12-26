@@ -269,7 +269,11 @@ function is_admin(): bool
 
 function require_admin(): void
 {
+    header('X-Robots-Tag: noindex, nofollow');
     if (!is_admin()) {
+        if (empty($_SESSION['admin_gate_ok'])) {
+            redirect('../index.php');
+        }
         redirect('login.php');
     }
     $script = basename((string) ($_SERVER['SCRIPT_NAME'] ?? ''));

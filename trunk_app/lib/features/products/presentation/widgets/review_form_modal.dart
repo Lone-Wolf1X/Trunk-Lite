@@ -44,7 +44,7 @@ class _ReviewFormModalState extends State<ReviewFormModal> {
       AppHelpers.showSnackBar(context, err, isError: true);
     } else {
       Navigator.of(context).pop();
-      AppHelpers.showSnackBar(context, 'Review submitted for approval.');
+      AppHelpers.showSnackBar(context, 'Review submitted!');
     }
   }
 

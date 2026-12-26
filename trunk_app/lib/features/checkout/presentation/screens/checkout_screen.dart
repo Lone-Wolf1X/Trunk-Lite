@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_sizes.dart';
+import '../../../../core/network/api_client.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/utils/helpers.dart';
 import '../../../../core/utils/validators.dart';
@@ -35,6 +37,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   String _province = 'Bagmati';
   String _paymentMode = 'cod';
   bool _saveAddress = false;
+  final _voucherCtrl = TextEditingController();
+  bool _redeemPoints = false;
+  int _availablePoints = 0;
 
   static const _provinces = [
     'Koshi',
@@ -57,6 +62,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       final payCfg = await ordersProv.loadPaymentMethods(force: true);
       if (mounted && payCfg != null && !payCfg.codEnabled && _paymentMode == 'cod') {
         setState(() => _paymentMode = 'pay_first');
+      }
+      if (auth.isAuthenticated) {
+        try {
+          final lRes = await ApiClient.instance.get(ApiEndpoints.loyalty);
+          final lData = (lRes.data as Map<String, dynamic>?)?['data'] as Map<String, dynamic>? ?? {};
+          final pts = int.tryParse(lData['points_balance']?.toString() ?? '') ?? 0;
+          if (mounted) setState(() => _availablePoints = pts);
+        } catch (_) {}
       }
       if (!mounted) return;
       if (auth.isAuthenticated) {
@@ -104,6 +117,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     _landmarkCtrl.dispose();
     _cityCtrl.dispose();
     _notesCtrl.dispose();
+    _voucherCtrl.dispose();
     super.dispose();
   }
 
@@ -135,6 +149,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       paymentMode: chosenMode,
       notes: _notesCtrl.text.trim(),
       saveAddress: _saveAddress,
+      voucherCode: _voucherCtrl.text.trim(),
+      redeemPoints: _redeemPoints ? _availablePoints : 0,
     );
 
     if (!mounted) return;
@@ -302,6 +318,48 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 controller: _notesCtrl,
                 label: 'Order / Gift Notes (optional)',
               ),
+              if (isAuth) ...[
+                const SizedBox(height: AppSizes.md),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSizes.md),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text('Voucher & Loyalty Points', style: TextStyle(fontWeight: FontWeight.w700)),
+                            TextButton(
+                              onPressed: () => context.push('/rewards'),
+                              child: const Text('Collect Vouchers'),
+                            ),
+                          ],
+                        ),
+                        TextField(
+                          controller: _voucherCtrl,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: const InputDecoration(
+                            labelText: 'Collected Voucher Code (optional)',
+                            hintText: 'e.g. NEPAL100',
+                            prefixIcon: Icon(Icons.confirmation_number_outlined),
+                          ),
+                        ),
+                        if (_availablePoints >= 1000) ...[
+                          const SizedBox(height: 8),
+                          SwitchListTile.adaptive(
+                            contentPadding: EdgeInsets.zero,
+                            value: _redeemPoints,
+                            onChanged: (v) => setState(() => _redeemPoints = v),
+                            title: Text('Redeem $_availablePoints Points (worth NPR ${(_availablePoints / 1000).toStringAsFixed(2)})'),
+                            subtitle: const Text('Applies to eligible targeted products only (1000 pts = Rs. 1)', style: TextStyle(fontSize: 11)),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: AppSizes.lg),
               Card(
                 child: Padding(

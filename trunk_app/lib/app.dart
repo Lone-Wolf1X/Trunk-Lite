@@ -7,6 +7,7 @@ import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_provider.dart';
 import 'features/auth/presentation/providers/auth_provider.dart';
+import 'shared/widgets/snowfall_overlay.dart';
 
 class TrunkApp extends StatefulWidget {
   const TrunkApp({super.key});
@@ -30,6 +31,15 @@ class _TrunkAppState extends State<TrunkApp> {
       theme: AppTheme.light(themeProvider?.mode ?? SeasonalThemeMode.classic),
       routerConfig: _router,
       debugShowCheckedModeBanner: false,
+      builder: (context, child) {
+        final showSnow = themeProvider?.snowfallEnabled ?? true;
+        return Stack(
+          children: [
+            if (child != null) child,
+            if (showSnow) const Positioned.fill(child: SnowfallOverlay()),
+          ],
+        );
+      },
     );
   }
 }

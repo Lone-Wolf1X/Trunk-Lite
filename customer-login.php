@@ -73,6 +73,11 @@ require __DIR__ . '/includes/header.php';
         <a href="customer-forgot.php" class="text-muted">Forgot password?</a>
         <span>New here? <a href="customer-register.php" class="fw-semibold">Create account</a></span>
       </div>
+      <hr class="my-3">
+      <div class="d-flex justify-content-between align-items-center small">
+        <a href="index.php" class="text-decoration-none text-muted"><i class="bi bi-arrow-left me-1"></i>Back to Homepage</a>
+        <a href="seller/login.php" class="text-decoration-none fw-semibold" style="color:var(--trunk-emerald);">Seller Login &rarr;</a>
+      </div>
     </div>
   </div>
 </section>

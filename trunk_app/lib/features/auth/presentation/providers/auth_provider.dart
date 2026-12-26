@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/notifications/push_service.dart';
@@ -97,6 +98,12 @@ class AuthProvider extends ChangeNotifier {
 
     try {
       final res = await _repo.login(identifier, password);
+      if (res.token.isEmpty) {
+        _error = 'Login failed: empty session token.';
+        _isLoading = false;
+        notifyListeners();
+        return false;
+      }
       await setSession(
         token: res.token,
         refreshToken: res.refreshToken,
@@ -112,6 +119,53 @@ class AuthProvider extends ChangeNotifier {
       return false;
     } catch (_) {
       _error = 'Login failed. Please try again.';
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> loginWithGoogle() async {
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+
+    try {
+      final googleSignIn = GoogleSignIn(
+        serverClientId: '610499213867-c8rpfamkdiqgvtklmlk1meubuvrvtee3.apps.googleusercontent.com',
+        scopes: const ['email', 'profile'],
+      );
+      final account = await googleSignIn.signIn();
+      if (account == null) {
+        _isLoading = false;
+        notifyListeners();
+        return false;
+      }
+      final auth = await account.authentication;
+      final idToken = auth.idToken;
+      if (idToken == null || idToken.isEmpty) {
+        _error = 'Could not obtain Google ID token. Verify SHA-1 is added in Firebase Console.';
+        _isLoading = false;
+        notifyListeners();
+        return false;
+      }
+
+      final res = await _repo.loginWithGoogle(idToken);
+      await setSession(
+        token: res.token,
+        refreshToken: res.refreshToken,
+        role: 'customer',
+        userId: res.customer.id,
+        customer: res.customer,
+      );
+      return true;
+    } on ApiException catch (e) {
+      _error = e.message;
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _error = 'Google sign-in failed. Check SHA-1 in Firebase Console or try email login.';
       _isLoading = false;
       notifyListeners();
       return false;
@@ -275,15 +329,18 @@ class AuthProvider extends ChangeNotifier {
     _isLoading = false;
     _error = null;
     notifyListeners();
-    await PushService.instance.registerTokenIfLoggedIn();
+    PushService.instance.registerTokenIfLoggedIn().catchError((_) {});
   }
 
   Future<void> logout() async {
     try {
-      await _repo.logout();
+      await _repo.logout().timeout(const Duration(seconds: 3));
     } catch (_) {
-      // Ignore network errors on logout
+      // Ignore network/timeout errors on logout
     }
+    try {
+      await GoogleSignIn().signOut();
+    } catch (_) {}
     await SecureStorage.clearAll();
     _status = AuthStatus.unauthenticated;
     _customer = null;
